@@ -330,3 +330,130 @@ async function clipToPc() {
     window.__toast('PC 클립보드에 넣었어요');
   } catch (e) { lErr(e); }
 }
+/* ---------- 달력: PC 캘린더와 같은 입력 항목(종일·할 일·D-day·장소·비용·반복·알림·메모)과 월 보기 ---------- */
+let calCur = new Date(); calCur.setDate(1); calCur.setHours(0, 0, 0, 0);
+let calSel = new Date(); calSel.setHours(0, 0, 0, 0);
+const dkey = d => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+const kdate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addD = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const dayDiff = (a, b) => Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+const evSpan = e => dayDiff(kdate((e.Start || '').slice(0, 10)), kdate((e.End || e.Start || '').slice(0, 10)));
+const NTHDOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
+
+/* 반복 일정의 시작 날짜들 (범위 안) */
+function occStarts(e, from, to) {
+  const S = kdate((e.Start || '').slice(0, 10)), r = e.Recur, out = [], span = evSpan(e);
+  const ex = new Set((e.Exceptions || []).map(x => String(x).slice(0, 10)));
+  const lo = addD(from, -span), until = r && r.Until ? kdate(String(r.Until).slice(0, 10)) : null;
+  const lim = until && until < to ? until : to; let n = 0;
+  const push = d => { n++; if (d >= lo && d <= lim && !ex.has(dkey(d))) out.push(d); };
+  const maxN = r && r.Count > 0 ? r.Count : 1e9;
+  if (!r || !r.Kind || r.Kind === 'None') { if (S >= lo && S <= to) out.push(S); return out; }
+  const iv = Math.max(1, r.Interval || 1);
+  if (r.Kind === 'Daily') { for (let d = S, g = 0; d <= lim && n < maxN && g < 5000; d = addD(d, iv), g++) push(d); }
+  else if (r.Kind === 'Weekly') {
+    const bits = r.WeekDays || (1 << S.getDay()), ws = addD(S, -S.getDay());
+    for (let d = S, g = 0; d <= lim && n < maxN && g < 20000; d = addD(d, 1), g++) { if (!(bits & (1 << d.getDay()))) continue; if (Math.floor(dayDiff(ws, d) / 7) % iv !== 0) continue; push(d); }
+  } else if (r.Kind === 'MonthlyDay' || r.Kind === 'MonthlyNth') {
+    for (let k = 0, g = 0; g < 1200; k += iv, g++) {
+      const y = S.getFullYear() + Math.floor((S.getMonth() + k) / 12), m = (S.getMonth() + k) % 12; if (new Date(y, m, 1) > lim || n >= maxN) break;
+      let d = null;
+      if (r.Kind === 'MonthlyDay') { const md = r.MonthDay === -1 ? daysIn(y, m) : (r.MonthDay || S.getDate()); if (md <= daysIn(y, m)) d = new Date(y, m, md); }
+      else { const dow = NTHDOW.indexOf(r.NthWeekday); const list = []; for (let x = 1; x <= daysIn(y, m); x++) if (new Date(y, m, x).getDay() === dow) list.push(x); const x = r.Nth === -1 ? list[list.length - 1] : list[r.Nth - 1]; if (x) d = new Date(y, m, x); }
+      if (d && d >= S) push(d);
+    }
+  } else if (r.Kind === 'Yearly') {
+    for (let k = 0, g = 0; g < 200; k += iv, g++) { const y = S.getFullYear() + k; if (new Date(y, 0, 1) > lim || n >= maxN) break; if (S.getDate() <= daysIn(y, S.getMonth())) push(new Date(y, S.getMonth(), S.getDate())); }
+  } else if (S >= lo && S <= to) out.push(S);   // 음력 반복 등은 시작일만 보여 준다 (PC 에서 확인)
+  return out;
+}
+/* 날짜별 일정 {키: [{e, 시작날짜}]} */
+function calMap(from, to) {
+  const M = {};
+  calLoad().forEach(e => {
+    if (e.Deleted || !e.Start) return; const span = evSpan(e);
+    occStarts(e, from, to).forEach(s => { for (let i = 0; i <= span; i++) { const d = addD(s, i); if (d >= from && d <= to) (M[dkey(d)] = M[dkey(d)] || []).push({ e, s }); } });
+  });
+  Object.values(M).forEach(a => a.sort((x, y) => (x.e.AllDay ? '' : x.e.Start || '') < (y.e.AllDay ? '' : y.e.Start || '') ? -1 : 1));
+  return M;
+}
+const evColor = e => /^#[0-9a-fA-F]{6}$/.test(e.Color || '') ? e.Color : '#2689f5';
+const evTime = e => e.AllDay ? '종일' : (e.Start || '').slice(11, 16) + (e.End && e.End.slice(11, 16) !== (e.Start || '').slice(11, 16) && (e.End || '').slice(0, 10) === (e.Start || '').slice(0, 10) ? '~' + e.End.slice(11, 16) : '');
+const tagless = t => String(t || '').replace(/\s*#\S+/g, '').trim() || String(t || '');
+
+function showCalendar() {
+  closeSheet(); tabs.hidden = true; $('#fab').hidden = true; view.className = ''; setHeader('일정', true); backFn = () => { tab = 'home'; showFiles(); };
+  const y = calCur.getFullYear(), m = calCur.getMonth(), first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay()), end = addD(start, 41), today = dkey(new Date()), sel = dkey(calSel), M = calMap(start, end);
+  let g = '<div class="w sun">일</div><div class="w">월</div><div class="w">화</div><div class="w">수</div><div class="w">목</div><div class="w">금</div><div class="w sat">토</div>';
+  for (let i = 0; i < 42; i++) {
+    const d = addD(start, i), k = dkey(d), a = M[k] || [];
+    g += `<div class="d${d.getMonth() !== m ? ' o' : ''}${k === today ? ' t' : ''}${k === sel ? ' s' : ''}${d.getDay() === 0 ? ' sun' : d.getDay() === 6 ? ' sat' : ''}" data-k="${k}"><span class="n">${d.getDate()}</span>${a.slice(0, 2).map(x => `<span class="ch${x.e.IsTodo && x.e.Done ? ' dn' : ''}" style="background:${evColor(x.e)}">${esc(tagless(x.e.Title)).slice(0, 5)}</span>`).join('')}${a.length > 2 ? `<span class="mr">+${a.length - 2}</span>` : ''}</div>`;
+  }
+  view.innerHTML = `<div class="cal-h"><button id="cp">‹</button><b id="ct0">${y}년 ${m + 1}월</b><button id="cn">›</button><button id="ctd" class="tx">오늘</button></div><div class="cal-g">${g}</div>
+    <h3 class="sec">${calSel.getMonth() + 1}월 ${calSel.getDate()}일 (${'일월화수목금토'[calSel.getDay()]}) <span class="act" id="ca">＋ 일정 추가</span></h3><div id="cl"></div>`;
+  $('#cp').onclick = () => { calCur = new Date(y, m - 1, 1); showCalendar(); }; $('#cn').onclick = () => { calCur = new Date(y, m + 1, 1); showCalendar(); };
+  $('#ctd').onclick = () => { calCur = new Date(); calCur.setDate(1); calSel = new Date(); calSel.setHours(0, 0, 0, 0); showCalendar(); };
+  view.querySelectorAll('.d').forEach(b => b.onclick = () => { calSel = kdate(b.dataset.k); if (calSel.getMonth() !== m) calCur = new Date(calSel.getFullYear(), calSel.getMonth(), 1); showCalendar(); });
+  $('#ca').onclick = () => calEdit(null);
+  const box = $('#cl'), list = M[sel] || [];
+  if (!list.length) box.innerHTML = '<p class="empty small">이 날은 일정이 없어요</p>';
+  list.forEach(({ e }) => { const d = document.createElement('div'); d.className = 'file'; d.innerHTML = `<div class="bar4" style="background:${evColor(e)}"></div><div class="nm"><b>${e.IsTodo ? (e.Done ? '☑ ' : '☐ ') : ''}${esc(e.Title || '(제목 없음)')}</b><small>${esc(evTime(e))}${e.Location ? ' · ' + esc(e.Location) : ''}${e.Recur && e.Recur.Kind && e.Recur.Kind !== 'None' ? ' · 반복' : ''}${e.Source === 'mobile' ? '' : ' · PC'}</small></div>`; d.onclick = () => calEdit(e); box.appendChild(d); });
+}
+
+const ALARMS = [[0, '정시'], [5, '5분 전'], [10, '10분 전'], [15, '15분 전'], [30, '30분 전'], [60, '1시간 전'], [1440, '1일 전']];
+const REPS = [['', '반복 안 함'], ['Daily', '매일'], ['Weekly', '매주'], ['MonthlyDay', '매월 (같은 날짜)'], ['MonthlyNth', '매월 (N번째 요일)'], ['MonthEnd', '매월 말일'], ['Yearly', '매년']];
+
+/* 일정 등록/수정/삭제 (e=null 이면 새 일정). 폼 항목은 PC 의 일정 편집 창과 같다 */
+function calEdit(e) {
+  closeSheet();
+  const n = new Date(), base = new Date(calSel); if (!e) base.setHours(n.getHours() + 1, 0, 0, 0);
+  const S = e ? (e.Start || '') : isoLocal(base), E = e ? (e.End || e.Start || '') : isoLocal(new Date(base.getTime() + 3600000));
+  const r = e && e.Recur && e.Recur.Kind && e.Recur.Kind !== 'None' ? e.Recur : null, lunar = r && r.Kind === 'LunarYearly';
+  const rk = !r ? '' : lunar ? 'Lunar' : r.Kind === 'MonthlyDay' && r.MonthDay === -1 ? 'MonthEnd' : r.Kind;
+  const bits = r && r.WeekDays ? r.WeekDays : 1 << kdate(S.slice(0, 10)).getDay(), al = new Set(e && e.Reminders ? e.Reminders : []);
+  const ek = r && r.Until ? 'until' : r && r.Count > 0 ? 'count' : 'none';
+  const s = document.createElement('div'); s.className = 'sheet tall';
+  s.innerHTML = `<div><h3>${e ? '일정 편집' : '새 일정'}</h3>
+    <label>제목 <small>(#태그 가능)</small></label><input type="text" id="ct" value="${esc(e ? e.Title || '' : '')}" placeholder="제목">
+    <div class="ck"><label><input type="checkbox" id="k-all" ${e && e.AllDay ? 'checked' : ''}> 종일</label><label><input type="checkbox" id="k-todo" ${e && e.IsTodo ? 'checked' : ''}> 할 일</label><label id="l-done"><input type="checkbox" id="k-done" ${e && e.Done ? 'checked' : ''}> 완료</label><label><input type="checkbox" id="k-dd" ${e && e.DDay ? 'checked' : ''}> D-day 표시</label></div>
+    <label>일시</label><div class="two"><input type="date" id="sd" value="${S.slice(0, 10)}"><input type="time" id="st" value="${S.slice(11, 16) || '09:00'}"></div><div class="two"><input type="date" id="ed" value="${E.slice(0, 10)}"><input type="time" id="et" value="${E.slice(11, 16) || '10:00'}"></div>
+    <label>장소</label><input type="text" id="loc" value="${esc(e ? e.Location || '' : '')}">
+    <label>비용 <small>(음수는 차감)</small></label><input type="text" id="amt" inputmode="decimal" value="${e && e.Amount != null ? e.Amount : ''}" placeholder="예: 30000">
+    <label>반복</label><select id="rep">${REPS.map(([v, t]) => `<option value="${v}" ${rk === v ? 'selected' : ''}>${t}</option>`).join('')}${lunar ? '<option value="Lunar" selected>음력 매년 (PC 에서 수정)</option>' : ''}</select>
+    <div id="rbox"><label>간격 <small>(매 N 일/주/개월/년)</small></label><input type="number" id="riv" min="1" max="99" value="${r ? r.Interval || 1 : 1}">
+      <div id="rdays" class="chips2">${'일월화수목금토'.split('').map((t, i) => `<button type="button" data-b="${1 << i}" class="${bits & (1 << i) ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <label>반복 끝</label><select id="rend"><option value="none" ${ek === 'none' ? 'selected' : ''}>끝 없음</option><option value="until" ${ek === 'until' ? 'selected' : ''}>날짜까지</option><option value="count" ${ek === 'count' ? 'selected' : ''}>횟수</option></select>
+      <input type="date" id="runtil" value="${r && r.Until ? String(r.Until).slice(0, 10) : dkey(addD(kdate(S.slice(0, 10)), 90))}"><input type="number" id="rcnt" min="1" value="${r && r.Count > 0 ? r.Count : 10}"></div>
+    <label>알림</label><div id="als" class="chips2">${ALARMS.map(([m, t]) => `<button type="button" data-m="${m}" class="${al.has(m) ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <label>메모</label><textarea id="memo" rows="3">${esc(e ? e.Memo || '' : '')}</textarea>
+    <div class="row"><button class="btn g" id="cc">취소</button><button class="btn" id="co">확인</button></div>${e ? '<button class="btn d" id="cd">삭제</button>' : ''}</div>`;
+  document.body.appendChild(s); const q = x => s.querySelector(x);
+  const sync = () => { const all = q('#k-all').checked; q('#st').style.display = q('#et').style.display = all ? 'none' : ''; q('#l-done').style.display = q('#k-todo').checked ? '' : 'none'; const v = q('#rep').value; q('#rbox').style.display = v && v !== 'Lunar' ? '' : 'none'; q('#rdays').style.display = v === 'Weekly' ? '' : 'none'; q('#runtil').style.display = q('#rend').value === 'until' ? '' : 'none'; q('#rcnt').style.display = q('#rend').value === 'count' ? '' : 'none'; };
+  ['#k-all', '#k-todo', '#rep', '#rend'].forEach(x => q(x).onchange = sync); sync();
+  q('#sd').onchange = () => { if (q('#ed').value < q('#sd').value) q('#ed').value = q('#sd').value; };
+  s.querySelectorAll('#rdays button,#als button').forEach(b => b.onclick = () => b.classList.toggle('on'));
+  const done = () => { s.remove(); if (document.querySelector('.cal-g')) showCalendar(); else if (tab === 'home') showFiles(); };
+  q('#cc').onclick = () => s.remove();
+  q('#co').onclick = () => {
+    const t = q('#ct').value.trim(), all = q('#k-all').checked, sd = q('#sd').value, ed0 = q('#ed').value || sd; if (!t || !sd) return window.__toast('제목과 날짜를 입력해 주세요');
+    let A = sd + 'T' + (all ? '00:00' : q('#st').value || '00:00') + ':00', B = (ed0 < sd ? sd : ed0) + 'T' + (all ? '00:00' : q('#et').value || '00:00') + ':00'; if (B < A) B = A;
+    const av = q('#amt').value.replace(/[,\s]/g, ''); if (av && isNaN(Number(av))) return window.__toast('비용은 숫자로 입력해 주세요');
+    const l = calLoad(), x = e ? l.find(z => z.Id === e.Id) : { Id: Array.from(crypto.getRandomValues(new Uint8Array(8))).map(b => b.toString(16).padStart(2, '0')).join(''), Source: 'mobile' };
+    if (!x) return s.remove();
+    Object.assign(x, { Title: t, Start: A, End: B, AllDay: all, IsTodo: q('#k-todo').checked, Done: q('#k-todo').checked && q('#k-done').checked, DDay: q('#k-dd').checked, Location: q('#loc').value.trim() || null, Memo: q('#memo').value.trim() || null, Amount: av ? Number(av) : null, Reminders: [...s.querySelectorAll('#als button.on')].map(b => +b.dataset.m), Modified: nowTicks() });
+    const rv = q('#rep').value;
+    if (rv !== 'Lunar') {
+      if (!rv) x.Recur = null;
+      else {
+        const sdt = kdate(sd), rr = { Kind: rv === 'MonthEnd' ? 'MonthlyDay' : rv, Interval: Math.max(1, Math.min(99, +q('#riv').value || 1)), WeekDays: 0, MonthDay: rv === 'MonthEnd' ? -1 : rv === 'MonthlyDay' ? sdt.getDate() : 0, Nth: 0, NthWeekday: 'Sunday', LunarMonth: 0, LunarDay: 0, LunarLeap: false, Until: null, Count: 0 };
+        if (rv === 'Weekly') rr.WeekDays = [...s.querySelectorAll('#rdays button.on')].reduce((a, b) => a | +b.dataset.b, 0) || (1 << sdt.getDay());
+        if (rv === 'MonthlyNth') { const nth = Math.ceil(sdt.getDate() / 7); rr.Nth = sdt.getDate() + 7 > daysIn(sdt.getFullYear(), sdt.getMonth()) && nth >= 4 ? -1 : nth; rr.NthWeekday = NTHDOW[sdt.getDay()]; }
+        const ek2 = q('#rend').value; if (ek2 === 'until') rr.Until = q('#runtil').value + 'T00:00:00'; if (ek2 === 'count') rr.Count = Math.max(1, +q('#rcnt').value || 1);
+        x.Recur = rr;
+      }
+    }
+    if (!e) l.push(x); calSave(l); window.__toast(linkOn() ? '저장했어요 · 동기화하면 PC 에 반영돼요' : '저장했어요'); done();
+  };
+  if (e) q('#cd').onclick = async () => { if (!await ask('"' + (e.Title || '일정') + '" 일정을 삭제할까요?' + (r ? ' (반복 일정 전체가 삭제돼요)' : '') + (linkOn() ? ' (동기화하면 PC 에서도 지워져요)' : ''), '삭제', true)) return; const l = calLoad(), x = l.find(z => z.Id === e.Id); if (x) { x.Deleted = true; x.Modified = nowTicks(); calSave(l); } done(); };
+}

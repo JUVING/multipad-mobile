@@ -29,6 +29,10 @@ function linkExpireCheck() {
   window.__toast('허용 시간이 끝나 PC 연결을 껐어요'); if (!document.querySelector('.sheet') && !activeDoc) showFiles();
 }
 setInterval(linkExpireCheck, 15000);
+/* 화면을 2분 넘게 떠나면(앱 쪽에서 감지) PC 연결을 끊고 끈다. 다시 켜면 PC 연결은 꺼진 상태 */
+function lockNow() { st.session = ''; try { save(); } catch (e) { } localStorage.setItem('pclink', '0'); localStorage.removeItem('pcuntil'); try { applyConn(); } catch (e) { } }
+window.__lock = lockNow;
+
 const LINK_OPTS = [['10분', 10], ['15분', 15], ['30분', 30], ['1시간', 60], ['2시간', 120], ['계속', 0]];
 const applyConn = () => { try { Native.setConn(linkOn() ? st.host || '' : '', linkOn() ? st.port || 0 : 0, linkOn() ? st.session || '' : '', linkOn() ? st.pc || '' : ''); } catch (e) { } };
 const save = () => { localStorage.setItem('conn', JSON.stringify(st)); applyConn(); };
@@ -196,10 +200,10 @@ async function calSync(auto) {
 }
 
 function calUpcoming() {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  return calLoad().filter(e => !e.Deleted && new Date(e.End || e.Start) >= today).sort((a, b) => a.Start < b.Start ? -1 : 1).slice(0, 3);
-}
-const dayText = e => { const d = new Date(e.Start); return (d.getMonth() + 1) + '/' + d.getDate() + ' (' + '일월화수목금토'[d.getDay()] + ')' + (e.AllDay ? ' 종일' : ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())); };
+  const t = new Date(); t.setHours(0, 0, 0, 0); const M = calMap(t, addD(t, 90)), out = [];
+  for (const k of Object.keys(M).sort()) for (const x of M[k]) { if (out.length >= 3) return out; if (!out.some(o => o._o.Id === x.e.Id)) out.push(Object.assign({}, x.e, { Start: k + 'T' + (x.e.Start || '').slice(11), _o: x.e })); }
+  return out;
+}const dayText = e => { const d = new Date(e.Start); return (d.getMonth() + 1) + '/' + d.getDate() + ' (' + '일월화수목금토'[d.getDay()] + ')' + (e.AllDay ? ' 종일' : ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())); };
 
 function calRows(box) {
   const l = calUpcoming();
@@ -208,7 +212,7 @@ function calRows(box) {
   l.forEach(e => {
     const d = document.createElement('div'); d.className = 'file';
     d.innerHTML = `<div class="ico cal">${new Date(e.Start).getDate()}</div><div class="nm"><b>${esc(e.Title || '(제목 없음)')}</b><small>${dayText(e)}</small></div>`;
-    d.onclick = async () => { if (await ask('"' + (e.Title || '일정') + '" 일정을 삭제할까요? (동기화하면 PC 에서도 지워져요)', '삭제', true)) { e.Deleted = true; e.Modified = nowTicks(); calSave(calLoad().map(x => x.Id === e.Id ? e : x)); calRows(box); } };
+    d.onclick = () => { calSel = new Date((e.Start || '').slice(0, 10) + 'T00:00:00'); calEdit(e._o || e); };
     box.appendChild(d);
   });
 }
@@ -243,11 +247,11 @@ function showHome(offline) {
       <button data-k="xlsx"><i>▦</i>시트</button><button data-k="docx"><i>W</i>문서</button>
     </div>
     <h3 class="sec">내 문서 <span class="act" id="imp">⤓ 폰에서 가져오기</span></h3><div id="mydocs"></div>
-    <h3 class="sec">다가오는 일정 <span class="act" id="cal-add">＋ 추가</span>${solo ? '' : '<span class="act" id="cal-sync">동기화</span>'}</h3><div id="calbox"></div>
+    <h3 class="sec">다가오는 일정 <span class="act" id="cal-add">＋ 추가</span><span class="act" id="cal-open">▦ 달력</span>${solo ? '' : '<span class="act" id="cal-sync">동기화</span>'}</h3><div id="calbox"></div>
     ${solo ? '' : `<h3 class="sec">PC 파일 ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span></h3>${clipOn() ? '<div class="quick two"><button id="clip-get"><i>⎘</i>PC 클립보드 가져오기</button><button id="clip-put"><i>⎗</i>폰 클립보드 보내기</button></div>' : ''}<div id="pcfiles"></div>`}
     <p class="hint">${solo ? '다른 앱에서 <b>공유 → Multi Pad 모바일</b> 로 보내도 열려요' : '다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내면 폰에 저장하지 않고 바로 PC 로 복사돼요.'}</p>`;
   localList($('#mydocs')).catch(lErr);
-  calRows($('#calbox')); if ($('#cal-sync')) $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => calAdd(() => calRows($('#calbox')));
+  calRows($('#calbox')); if ($('#cal-sync')) $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => { calSel = new Date(); calSel.setHours(0, 0, 0, 0); calEdit(null); }; $('#cal-open').onclick = () => { calCur = new Date(); calCur.setDate(1); calSel = new Date(); calSel.setHours(0, 0, 0, 0); showCalendar(); };
   $('#imp').onclick = localImport;
   if ($('#hero-link')) $('#hero-link').onclick = () => { tab = 'link'; showFiles(); };
   view.querySelectorAll('.quick [data-k]').forEach(b => b.onclick = () => localCreate(b.dataset.k));
@@ -650,6 +654,7 @@ function openMenu() {
 }
 
 /* ---------- 시작 ---------- */
+try { if (window.Native && Native.takeLocked()) lockNow(); } catch (e) { }
 applyConn(); renderTabs();
 (async function start() {
   showFiles();   // PC 연결이 없어도 홈(내 문서·일정)은 쓸 수 있다
