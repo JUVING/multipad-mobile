@@ -22,6 +22,17 @@ const linkOn = () => localStorage.getItem('pclink') === '1';
 const linkUntil = () => +localStorage.getItem('pcuntil') || 0;
 let xferBusy = 0;
 const ticksLeft = () => { const m = Math.max(0, Math.round((linkUntil() - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; };
+/* 허용 시간 맞추기: PC 와 폰의 남은 시간을 비교해 더 짧은 쪽을 서로 따른다 */
+async function allowSync() {
+  if (!linkOn() || !st.session || !st.host || xferBusy > 0) return;
+  try {
+    const r = await api('/api/ping'); if (r.status !== 200) return; const pcLeft = +JSON.parse(r.text || '{}').left;
+    const u = linkUntil(), own = u ? Math.max(0, (u - Date.now()) / 1000) : -1;
+    if (pcLeft >= 0 && (own < 0 || pcLeft < own - 2)) { localStorage.setItem('pcuntil', String(Date.now() + pcLeft * 1000)); }
+    else if (own >= 0 && (pcLeft < 0 || own < pcLeft - 2)) { await api('/api/allow?sec=' + Math.floor(own), 'POST', ''); }
+  } catch (e) { }
+}
+setInterval(allowSync, 20000);
 let extAsking = false;
 async function linkExpireCheck() {
   const u = linkUntil(); if (!linkOn() || !u || Date.now() < u) return;
@@ -164,7 +175,7 @@ async function showFiles() {
   view.innerHTML = '<p class="empty">불러오는 중…</p>';
   try { if (!linkOn() || !st.session || !st.host) throw Object.assign(new Error('연결 안 됨'), { off: true }); await loadFiles(); }
   catch (e) { if (tab === 'home') { files = []; setState(linkOn() ? (st.session ? '끊김' : '연결 안 됨') : '', 'bad'); return showHome(true); } if (e.off) return showLinkNeeded(); return connFail(e); }
-  if (tab === 'home') { showHome(false); if (!syncAsked) { syncAsked = true; calSync(true); } }
+  if (tab === 'home') { showHome(false); allowSync(); if (!syncAsked) { syncAsked = true; calSync(true); } }
 }
 
 /* ---------- 일정 (PC 의 Pad Calendar 와 동기화) ---------- */
