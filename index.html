@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' data: blob:; connect-src 'none'">
+<title>Multi Pad 모바일</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <button id="back" class="ic" aria-label="뒤로" hidden>‹</button>
+  <img id="logo" src="logo.png" alt=""><h1 id="title">Multi Pad</h1>
+  <span id="state" class="pill" hidden></span>
+  <button id="menu" class="ic" aria-label="설정">⋮</button>
+</header>
+<div id="dtabs" class="dtabs" hidden></div>
+
+<main id="view"></main>
+
+<nav id="tabs" hidden>
+  <button data-tab="home" class="on"><i>⌂</i>홈</button>
+  <button data-tab="files"><i>▤</i>파일</button>
+  <button data-tab="send"><i>⇪</i>보내기</button>
+</nav>
+
+<button id="fab" hidden aria-label="새로 만들기">＋</button>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
