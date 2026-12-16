@@ -84,3 +84,21 @@ table.mdt{border-collapse:collapse;margin:.6em 0}table.mdt th,table.mdt td{borde
 .sec .act{float:right;margin-left:14px;color:var(--ac);font-weight:600}
 .ico.cal{color:var(--ac);font-size:20px}
 .sheet input[type=checkbox]{width:auto;margin-right:6px}
+
+.kv{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--bd);gap:12px}.kv span{color:var(--mu)}.kv b{font-weight:600;text-align:right;word-break:break-all}
+.card p{line-height:1.55}
+
+.file .x{background:none;border:0;color:var(--mu);font-size:22px;padding:6px 10px;margin-left:auto}
+.hero .btn{width:auto;margin:0 0 0 auto;padding:10px 18px}
+
+.sw{display:flex;align-items:center;gap:10px;padding:10px 0;font-size:16px}.sw input{width:22px;height:22px;accent-color:var(--ac)}
+#tabs button[hidden]{display:none}
+
+.tips{margin:6px 0 0;padding-left:18px;line-height:1.7;color:var(--mu)}
+.pdfv{flex:1;overflow:auto;background:#2a2d34;padding:8px}.pdfp{display:block;width:100%;margin:0 0 10px;background:#fff;border-radius:4px}
+.card .btn{margin-top:10px}
+
+.hero .btn,.act,.bar .btn,.row .btn,.chips button,.seg button{white-space:nowrap;word-break:keep-all}
+.hero .btn{flex:none;writing-mode:horizontal-tb;min-width:64px;text-align:center}
+.hero>div{min-width:0}
+.path{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:8px 12px;color:var(--mu)}.path .chip{padding:4px 10px;border-radius:14px;border:1px solid var(--bd,#343c49);background:transparent;color:inherit;white-space:nowrap}.t-dir{background:#3b6fa8}

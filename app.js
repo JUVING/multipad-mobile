@@ -15,7 +15,10 @@ const info = JSON.parse(window.Native ? Native.info() : '{"ui":0,"source":"-","a
 /* ---------- 저장된 연결 ---------- */
 const st = { host: '', port: 0, session: '', pc: '' };
 try { Object.assign(st, JSON.parse(localStorage.getItem('conn') || '{}')); } catch (e) { }
-const save = () => { localStorage.setItem('conn', JSON.stringify(st)); try { Native.setConn(st.host || '', st.port || 0, st.session || '', st.pc || ''); } catch (e) { } };
+/* PC 연결(테더링)은 선택 기능: 설정에서 켜야 쓴다 (기본 꺼짐 — 꺼져 있으면 네트워크를 전혀 쓰지 않는 단독 앱) */
+const linkOn = () => localStorage.getItem('pclink') === '1';
+const applyConn = () => { try { Native.setConn(linkOn() ? st.host || '' : '', linkOn() ? st.port || 0 : 0, linkOn() ? st.session || '' : '', linkOn() ? st.pc || '' : ''); } catch (e) { } };
+const save = () => { localStorage.setItem('conn', JSON.stringify(st)); applyConn(); };
 const base = () => `https://${st.host}:${st.port}`;
 const hdr = () => JSON.stringify({ 'X-Session': st.session });
 
@@ -41,7 +44,7 @@ function setState(txt, cls) { stateEl.hidden = !txt; stateEl.textContent = txt |
 let backFn = null, tab = 'home';
 window.__back = () => { if (document.querySelector('.sheet')) { closeSheet(); return true; } if (backFn) { const f = backFn; backFn = null; f(); return true; } return false; };
 backBtn.onclick = () => window.__back();
-$('#menu').onclick = openMenu;
+$('#menu').onclick = () => { tab = 'settings'; showFiles(); };
 tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.tab; showFiles(); });
 
 /* ---------- 연결 ---------- */
@@ -130,13 +133,16 @@ function connFail(e) {
 }
 
 async function showFiles() {
+  if (tab === 'link' && !linkOn()) tab = 'home';
   closeSheet(); backFn = null; view.className = ''; activeDoc = ''; renderDocTabs();
-  tabs.hidden = false; $('#fab').hidden = tab !== 'files'; tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  setHeader(tab === 'home' ? 'Multi Pad' : tab === 'files' ? '파일' : 'PC로 보내기', false);
-  if (tab === 'send') return showSend();
+  tabs.hidden = false; $('#fab').hidden = true; tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  setHeader(tab === 'home' ? 'Multi Pad' : tab === 'link' ? '테더링' : '설정', false);
+  if (tab === 'link') return showLink();
+  if (tab === 'settings') return showSettings();
   view.innerHTML = '<p class="empty">불러오는 중…</p>';
-  try { await loadFiles(); } catch (e) { return connFail(e); }
-  if (tab === 'home') { showHome(); if (!syncAsked) { syncAsked = true; calSync(true); } } else showFileList();
+  try { if (!linkOn() || !st.session || !st.host) throw Object.assign(new Error('연결 안 됨'), { off: true }); await loadFiles(); }
+  catch (e) { if (tab === 'home') { files = []; setState(linkOn() ? (st.session ? '끊김' : '연결 안 됨') : '', 'bad'); return showHome(true); } if (e.off) return showLinkNeeded(); return connFail(e); }
+  if (tab === 'home') { showHome(false); if (!syncAsked) { syncAsked = true; calSync(true); } }
 }
 
 /* ---------- 일정 (PC 의 Pad Calendar 와 동기화) ---------- */
@@ -211,27 +217,43 @@ function calAdd(onDone) {
   };
 }
 
-function showHome() {
-  const rec = recentFiles(), nShare = files.filter(f => f.where !== 'inbox').length, nIn = files.filter(f => f.where === 'inbox').length;
+function showLinkNeeded() { view.innerHTML = '<p class="empty">PC 와 연결하면 볼 수 있어요</p><button class="btn" id="gl">테더링 · 연결</button>'; $('#gl').onclick = () => { tab = 'link'; showFiles(); }; }
+
+/* ---------- 메인 화면: 보기 · 작성 · 수정 (폰 안에서 동작, PC 연결은 선택) ---------- */
+function showHome(offline) {
+  const solo = !linkOn(), nShare = files.filter(f => f.where !== 'inbox').length, nIn = files.filter(f => f.where === 'inbox').length;
   view.innerHTML = `
-    <div class="hero"><img src="logo.png" alt=""><div><b>${esc(st.pc || 'PC')}</b><small>연결됨 · 공유 ${nShare}개 · 받은 파일 ${nIn}개</small></div></div>
+    <div class="hero"><img src="logo.png" alt=""><div><b>${solo || offline ? 'Multi Pad' : esc(st.pc || 'PC')}</b><small>${solo ? '문서 보기 · 작성 · 수정' : offline ? 'PC 연결 안 됨 · 폰 문서는 그대로 쓸 수 있어요' : '연결됨 · 공유 ' + nShare + '개 · 받은 파일 ' + nIn + '개'}</small></div>${offline && !solo ? '<button class="btn" id="hero-link">연결</button>' : ''}</div>
     <h3 class="sec">새로 작성</h3>
     <div class="quick">
       <button data-k="txt"><i>≡</i>메모</button><button data-k="md"><i>M↓</i>마크다운</button>
       <button data-k="xlsx"><i>▦</i>시트</button><button data-k="docx"><i>W</i>문서</button>
     </div>
-    <h3 class="sec">다가오는 일정 <span class="act" id="cal-add">＋ 추가</span><span class="act" id="cal-sync">동기화</span></h3><div id="calbox"></div>
-    <h3 class="sec">최근 연 파일</h3><div id="rec"></div>
-    <h3 class="sec">바로 가기</h3>
-    <div class="quick two"><button id="go-files"><i>▤</i>PC 파일 보기</button><button id="go-send"><i>⇪</i>PC로 보내기</button></div>
-    <p class="hint">다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내면 폰에 저장하지 않고 바로 PC 로 복사돼요.</p>`;
-  const box = $('#rec'); const have = rec.filter(r => files.find(f => f.name === r.name));
-  if (!have.length) box.innerHTML = '<p class="empty small">아직 연 파일이 없어요</p>'; else have.forEach(r => box.appendChild(fileRow(files.find(f => f.name === r.name))));
-  calRows($('#calbox')); $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => calAdd(() => calRows($('#calbox')));
-  view.querySelectorAll('.quick [data-k]').forEach(b => b.onclick = () => quickNew(b.dataset.k));
-  $('#go-files').onclick = () => { tab = 'files'; showFiles(); }; $('#go-send').onclick = () => { tab = 'send'; showFiles(); };
+    <h3 class="sec">내 문서 <span class="act" id="imp">⤓ 폰에서 가져오기</span></h3><div id="mydocs"></div>
+    <h3 class="sec">다가오는 일정 <span class="act" id="cal-add">＋ 추가</span>${solo ? '' : '<span class="act" id="cal-sync">동기화</span>'}</h3><div id="calbox"></div>
+    ${solo ? '' : `<h3 class="sec">PC 파일 ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span></h3><div id="pcfiles"></div>`}
+    <p class="hint">${solo ? '엑셀·워드·PPT·PDF·이미지·텍스트를 열어 보고, 엑셀·워드·PPT·텍스트는 고칠 수 있어요. 다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내도 열려요.' : '다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내면 폰에 저장하지 않고 바로 PC 로 복사돼요.'}</p>`;
+  localList($('#mydocs')).catch(lErr);
+  calRows($('#calbox')); if ($('#cal-sync')) $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => calAdd(() => calRows($('#calbox')));
+  $('#imp').onclick = localImport;
+  if ($('#hero-link')) $('#hero-link').onclick = () => { tab = 'link'; showFiles(); };
+  view.querySelectorAll('.quick [data-k]').forEach(b => b.onclick = () => localCreate(b.dataset.k));
+  if (solo) { } else if (offline) $('#pcfiles').innerHTML = '<p class="empty small">PC 와 연결하면 PC 의 문서를 열어 보고 고칠 수 있어요 (테더링 탭)</p>'; else showFileList($('#pcfiles'));
+  if ($('#go-browse')) $('#go-browse').onclick = () => { if (!st.session) return window.__toast('PC 와 연결한 뒤 쓸 수 있어요'); showBrowse(''); };
+  if ($('#go-send')) $('#go-send').onclick = () => { if (!st.session) return window.__toast('PC 와 연결한 뒤 보낼 수 있어요'); showSend(); };
 }
 
+/* 다른 앱에서 '공유/열기' 로 들어온 파일: PC 연결이 꺼져 있으면 내 문서로 가져온다 */
+window.__incoming = async () => {
+  let a = []; try { a = JSON.parse(Native.takeIncoming() || '[]'); } catch (e) { }
+  let n = 0, last = '';
+  for (const x of a) {
+    try { const res = await fetch('/docs/' + encodeURIComponent(x.path)); if (!res.ok) continue; const buf = await res.arrayBuffer(); if (buf.byteLength > MAX_LOCAL) { window.__toast('너무 커서 건너뛰었어요: ' + x.name); continue; } last = await uniqueName(safeName(x.name)); await LDB.put(last, buf); n++; } catch (e) { }
+  }
+  if (!n) return;
+  window.__toast(n === 1 ? '열었어요: ' + last : n + '개를 내 문서로 가져왔어요');
+  if (n === 1) localOpen(last); else { tab = 'home'; showFiles(); }
+};
 async function quickNew(kind) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const name = ({ txt: '메모', md: '노트', xlsx: '시트', docx: '문서' })[kind] + ' ' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
@@ -244,20 +266,21 @@ async function quickNew(kind) {
 
 const TYPES = [['all', '전체'], ['sheet', '시트'], ['doc', '문서'], ['slide', 'PPT'], ['pdf', 'PDF'], ['text', '글'], ['img', '이미지']];
 const typeOf = n => { const e = ext(n); return e === 'xlsx' || e === 'xlsm' ? 'sheet' : e === 'docx' ? 'doc' : e === 'pptx' ? 'slide' : e === 'pdf' ? 'pdf' : T_IMG.includes(e) ? 'img' : T_TEXT.includes(e) ? 'text' : 'other'; };
-function showFileList() {
-  view.innerHTML = `<div class="seg"><button data-s="share">공유 파일</button><button data-s="inbox">받은 파일</button></div>
+function showFileList(host) {
+  host = host || view; const $h = s => host.querySelector(s);
+  host.innerHTML = `<div class="seg"><button data-s="share">공유 파일</button><button data-s="inbox">받은 파일</button></div>
     <input type="text" id="fq" class="search" placeholder="파일 이름 검색" value="${esc(fquery)}">
     <div class="chips">${TYPES.map(([k, l]) => `<button data-t="${k}" class="${k === ftype ? 'on' : ''}">${l}</button>`).join('')}</div><div id="fl"></div>`;
-  view.querySelectorAll('.seg button').forEach(b => { b.classList.toggle('on', b.dataset.s === scope); b.onclick = () => { scope = b.dataset.s; showFileList(); }; });
-  view.querySelectorAll('.chips button').forEach(b => b.onclick = () => { ftype = b.dataset.t; showFileList(); });
+  host.querySelectorAll('.seg button').forEach(b => { b.classList.toggle('on', b.dataset.s === scope); b.onclick = () => { scope = b.dataset.s; showFileList(host); }; });
+  host.querySelectorAll('.chips button').forEach(b => b.onclick = () => { ftype = b.dataset.t; showFileList(host); });
   const paint = () => {
     const q = fquery.trim().toLowerCase();
     const list = files.filter(f => (f.where === 'inbox') === (scope === 'inbox') && (ftype === 'all' || typeOf(f.name) === ftype) && (!q || f.name.toLowerCase().includes(q)));
-    const box = $('#fl'); box.innerHTML = '';
+    const box = $h('#fl'); box.innerHTML = '';
     if (!list.length) { box.innerHTML = `<p class="empty">${files.length ? '조건에 맞는 파일이 없어요' : scope === 'inbox' ? '폰에서 보낸 파일이 없어요' : '공유된 파일이 없어요<br>PC 의 공유 폴더에 파일을 넣으면 여기에 보여요'}</p>`; return; }
     list.forEach(f => box.appendChild(fileRow(f)));
   };
-  $('#fq').oninput = e => { fquery = e.target.value; paint(); };
+  $h('#fq').oninput = e => { fquery = e.target.value; paint(); };
   paint();
 }
 
@@ -283,12 +306,42 @@ function mdHtml(src) {
   endList(); endTbl(); return out;
 }
 
+/* ---------- 연결 · 테더링 탭 ---------- */
+async function showLink() {
+  const fp = (() => { try { return Native.getFp() || ''; } catch (e) { return ''; } })();
+  const code = fp ? (fp.slice(0, 4) + '-' + fp.slice(4, 8)).toUpperCase() : '-';
+  view.innerHTML = `
+    <div class="card"><h2>현재 연결</h2>
+      <div class="kv"><span>PC</span><b>${esc(st.pc || '-')}</b></div>
+      <div class="kv"><span>주소</span><b>${esc(st.host ? st.host + ':' + st.port : '-')}</b></div>
+      <div class="kv"><span>확인 코드</span><b>${esc(code)}</b></div>
+      <div class="kv"><span>상태</span><b id="lstate">확인 중…</b></div>
+      <button class="btn g" id="lping">연결 확인</button></div>
+    <div class="card"><h2>연결 방법</h2>
+      <p><b>① 같은 와이파이</b><br>PC 와 폰이 같은 와이파이에 있으면 PC 의 Multi Pad → <b>휴대폰</b> 메뉴의 QR 을 찍어요.</p>
+      <p><b>② USB 테더링</b><br>와이파이가 없을 때: USB 케이블로 PC 와 폰을 잇고 폰 <b>설정 → 연결 → 모바일 핫스팟 및 테더링 → USB 테더링</b> 을 켠 뒤 QR 을 찍어요.</p>
+      <p><b>③ 폰 핫스팟</b><br>폰 핫스팟을 켜고 PC 를 거기에 연결해도 돼요.</p>
+      <button class="btn" id="lqr">QR 로 연결</button>
+      <button class="btn g" id="lman">주소·번호로 연결</button></div>
+    <div class="card"><h2>보안</h2><p>연결은 암호화(TLS)되고 PC 인증서를 확인해요. 같은 사설망의 PC 하고만 연결하며, PC 화면의 <b>확인 코드</b>와 같을 때만 연결해 주세요.</p>
+      <button class="btn d" id="ldis">연결 해제</button></div>`;
+  const ping = async () => {
+    const s = $('#lstate'); if (!s) return;
+    if (!st.session) { s.textContent = '연결 안 됨'; return; }
+    s.textContent = '확인 중…';
+    try { const r = await api('/api/files'); s.textContent = r.status === 200 ? '연결됨' : '응답 이상 (' + r.status + ')'; setState('연결됨', 'ok'); }
+    catch (e) { s.textContent = e.auth ? '세션 만료 - 다시 연결' : '끊김 (PC 꺼짐/다른 와이파이)'; setState('끊김', 'bad'); }
+  };
+  $('#lping').onclick = ping; $('#lqr').onclick = scanQr; $('#lman').onclick = () => showConnect(); $('#ldis').onclick = async () => { if (await ask('PC 와의 연결을 해제할까요?', '해제', true)) disconnect(); };
+  ping();
+}
 /* ---------- 파일 열기 ---------- */
 const MIME = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12', txt: 'text/plain', md: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif' };
 const mimeOf = n => MIME[ext(n)] || '*/*';
 const enc = encodeURIComponent;
 
 async function openFile(f) {
+  if (f.local) return localOpen(f.name);
   const e = ext(f.name), n = enc(f.name);
   tabs.hidden = true; backFn = showFiles; setHeader(f.name, true); $('#fab').hidden = true; trackDoc(f);
   view.className = 'flush'; view.innerHTML = '<p class="empty">여는 중…</p>';
@@ -336,10 +389,12 @@ async function shareFile(f) {
 
 /* ---------- 엑셀: 칸을 눌러 수정 ---------- */
 const colName = i => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
-async function showXlsx(f) {
-  const r = await api('/api/doc?name=' + enc(f.name));
-  if (r.status !== 200) throw new Error(JSON.parse(r.text || '{}').error || '열 수 없어요');
-  let doc = JSON.parse(r.text), si = 0, z = 1;
+const pcXl = f => ({ where: 'PC', share: () => shareFile(f),
+  load: async () => { const r = await api('/api/doc?name=' + enc(f.name)); if (r.status !== 200) throw new Error(JSON.parse(r.text || '{}').error || '열 수 없어요'); return JSON.parse(r.text); },
+  set: async (si, rr, c, v) => { const q = await api('/api/edit?name=' + enc(f.name) + '&sheet=' + (si + 1) + '&r=' + (rr + 1) + '&c=' + (c + 1), 'PUT', v, { 'Content-Type': 'text/plain; charset=utf-8' }); if (q.status !== 200) throw new Error(JSON.parse(q.text || '{}').error || '저장하지 못했어요'); } });
+async function showXlsx(f, ad) {
+  ad = ad || pcXl(f);
+  let doc = await ad.load(), si = 0, z = 1;
   const paint = () => {
     const sh = doc.sheets[si]; let h = '<table class="xl"><tr><th></th>';
     for (let c = 0; c < sh.cols; c++) h += `<th>${colName(c)}</th>`;
@@ -351,24 +406,27 @@ async function showXlsx(f) {
   };
   view.innerHTML = `<div id="grid" class="grid"></div><div id="sheets" class="sheets"></div><div class="bar"><button class="btn g" id="zo">축소</button><button class="btn g" id="zi">확대</button><button class="btn g" id="sh">공유</button></div>`;
   $('#zo').onclick = () => { z = Math.max(.5, z - .2); paint(); }; $('#zi').onclick = () => { z = Math.min(2.5, z + .2); paint(); };
-  $('#sh').onclick = () => shareFile(f);
+  { const g = $('#grid'); let d0 = 0, z0 = 1; const dist = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    g.style.touchAction = 'pan-x pan-y';
+    g.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = dist(e); z0 = z; } }, { passive: true });
+    g.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { z = Math.min(2.5, Math.max(.5, z0 * dist(e) / d0)); if (g.firstChild) g.firstChild.style.zoom = z; } }, { passive: true });
+    g.addEventListener('touchend', e => { if (e.touches.length < 2) d0 = 0; }, { passive: true }); }
+  $('#sh').onclick = () => ad.share();
   $('#grid').onclick = ev => {
     const td = ev.target.closest('td'); if (!td) return;
     const rr = +td.dataset.r, c = +td.dataset.c, sh = doc.sheets[si];
     sheetInput(`${colName(c)}${rr + 1}`, sh.raw[rr][c], async v => {
-      const q = await api(`/api/edit?name=${enc(f.name)}&sheet=${si + 1}&r=${rr + 1}&c=${c + 1}`, 'PUT', v, { 'Content-Type': 'text/plain; charset=utf-8' });
-      if (q.status !== 200) throw new Error(JSON.parse(q.text || '{}').error || '저장하지 못했어요');
-      const d2 = await api('/api/doc?name=' + enc(f.name)); doc = JSON.parse(d2.text); paint(); window.__toast('PC 에 저장했어요');
-    });
+      await ad.set(si, rr, c, v); doc = await ad.load(); paint(); window.__toast(ad.where === 'PC' ? 'PC 에 저장했어요' : '폰에 저장했어요');
+    }, ad.where);
   };
   paint();
 }
 
 /** 값 하나를 입력받는 아래 창 */
-function sheetInput(title, value, onSave) {
+function sheetInput(title, value, onSave, where) {
   closeSheet();
   const s = document.createElement('div'); s.className = 'sheet';
-  s.innerHTML = `<div><h3>${esc(title)}</h3><textarea id="si" spellcheck="false" style="min-height:90px;white-space:pre-wrap"></textarea><div class="row"><button class="btn g" id="c">취소</button><button class="btn" id="o">PC에 저장</button></div></div>`;
+  s.innerHTML = `<div><h3>${esc(title)}</h3><textarea id="si" spellcheck="false" style="min-height:90px;white-space:pre-wrap"></textarea><div class="row"><button class="btn g" id="c">취소</button><button class="btn" id="o">${where === '폰' ? '저장' : 'PC에 저장'}</button></div></div>`;
   document.body.appendChild(s); const ta = s.querySelector('#si'); ta.value = value || ''; ta.focus();
   s.onclick = e => { if (e.target === s) s.remove(); };
   s.querySelector('#c').onclick = () => s.remove();
@@ -376,30 +434,33 @@ function sheetInput(title, value, onSave) {
 }
 
 /* ---------- 워드/PPT: 문단을 눌러 수정 ---------- */
-async function showParas(f) {
-  const r = await api('/api/doc?name=' + enc(f.name));
-  if (r.status !== 200) return window.__toast(JSON.parse(r.text || '{}').error || '수정할 수 없어요');
-  const doc = JSON.parse(r.text), isPpt = doc.kind === 'pptx';
+const pcParas = f => ({ where: 'PC',
+  load: async () => { const r = await api('/api/doc?name=' + enc(f.name)); if (r.status !== 200) throw new Error(JSON.parse(r.text || '{}').error || '수정할 수 없어요'); return JSON.parse(r.text); },
+  edit: async o => { const q = (o.s !== undefined ? 'slide=' + o.s + '&' : '') + 'para=' + o.p + (o.op ? '&op=' + o.op : ''); await editCall(f, q, o.text || ''); } });
+async function showParas(f, ad) {
+  ad = ad || pcParas(f);
+  let doc; try { doc = await ad.load(); } catch (e) { return window.__toast(e.message); }
+  const isPpt = doc.kind === 'pptx', sv = ad.where === 'PC' ? 'PC에 저장' : '저장';
   backFn = () => openFile(f); setHeader(f.name + ' · 수정', true);
   let h = '<div class="paras">';
   if (isPpt) doc.slides.forEach((s, si) => { h += `<h4>슬라이드 ${si + 1}</h4>`; s.paras.forEach((t, pi) => { if (t.trim()) h += `<div class="para" data-s="${si}" data-p="${pi}">${esc(t)}</div>`; }); });
   else { doc.paras.forEach((t, pi) => { h += `<div class="para${t.trim() ? '' : ' blank'}" data-p="${pi}">${t.trim() ? esc(t) : '(빈 줄)'}</div>`; }); if (!doc.paras.length) h += '<p class="empty">내용이 없어요</p><button class="btn" id="first">첫 문단 쓰기</button>'; }
   view.className = ''; view.innerHTML = h + '</div>';
-  if ($('#first')) $('#first').onclick = () => sheetInput('첫 문단', '', async v => { await editCall(f, 'para=0&op=add', v); showParas(f); });
+  if ($('#first')) $('#first').onclick = () => sheetInput('첫 문단', '', async v => { await ad.edit({ p: 0, op: 'add', text: v }); showParas(f, ad); }, ad.where);
   view.querySelectorAll('.para').forEach(d => d.onclick = () => {
     const p = +d.dataset.p, s = d.dataset.s;
     closeSheet();
     const sh = document.createElement('div'); sh.className = 'sheet';
     sh.innerHTML = `<div><h3>${isPpt ? '슬라이드 ' + (+s + 1) : '문단 ' + (p + 1)}</h3><textarea id="si" spellcheck="false" style="min-height:120px;white-space:pre-wrap"></textarea>
-      <div class="row"><button class="btn g" id="c">취소</button><button class="btn" id="o">PC에 저장</button></div>
+      <div class="row"><button class="btn g" id="c">취소</button><button class="btn" id="o">${sv}</button></div>
       ${isPpt ? '' : '<div class="row"><button class="btn g" id="ad">아래에 문단 추가</button><button class="btn d" id="dl">이 문단 삭제</button></div>'}</div>`;
     document.body.appendChild(sh); const ta = sh.querySelector('#si'); ta.value = d.classList.contains('blank') ? '' : d.textContent; ta.focus();
     sh.onclick = e => { if (e.target === sh) sh.remove(); }; sh.querySelector('#c').onclick = () => sh.remove();
-    const run = async (q, v) => { try { await editCall(f, q, v); sh.remove(); window.__toast('PC 에 저장했어요'); showParas(f); } catch (e) { window.__toast(e.message); } };
-    sh.querySelector('#o').onclick = () => run(isPpt ? `slide=${s}&para=${p}` : `para=${p}`, ta.value);
+    const run = async o => { try { await ad.edit(o); sh.remove(); window.__toast(ad.where === 'PC' ? 'PC 에 저장했어요' : '폰에 저장했어요'); showParas(f, ad); } catch (e) { window.__toast(e.message); } };
+    sh.querySelector('#o').onclick = () => run(isPpt ? { s: +s, p, text: ta.value } : { p, text: ta.value });
     if (!isPpt) {
-      sh.querySelector('#ad').onclick = () => run(`para=${p}&op=add`, '');
-      sh.querySelector('#dl').onclick = async () => { if (await ask('이 문단을 삭제할까요?', '삭제', true)) run(`para=${p}&op=del`, ''); };
+      sh.querySelector('#ad').onclick = () => run({ p, op: 'add', text: '' });
+      sh.querySelector('#dl').onclick = async () => { if (await ask('이 문단을 삭제할까요?', '삭제', true)) run({ p, op: 'del' }); };
     }
   });
 }
@@ -422,7 +483,7 @@ function newFileSheet() {
     try {
       const r = await api(`/api/new?kind=${b.dataset.k}&name=${enc(name)}`, 'POST', '');
       const j = JSON.parse(r.text || '{}'); if (r.status !== 200) throw new Error(j.error || '만들지 못했어요');
-      s.remove(); tab = 'files'; scope = 'share'; const l = await api('/api/files'); files = JSON.parse(l.text);
+      s.remove(); tab = 'home'; scope = 'share'; const l = await api('/api/files'); files = JSON.parse(l.text);
       const nf = files.find(x => x.name === j.saved); window.__toast('만들었어요: ' + j.saved); if (nf) openFile(nf); else showFiles();
     } catch (e) { window.__toast(e.message); }
   });
@@ -430,10 +491,14 @@ function newFileSheet() {
 $('#fab').onclick = newFileSheet;
 
 /* ---------- 간단한 수정 (글 파일) ---------- */
-function editText(f, text) {
+function editText(f, text, local) {
   view.className = 'flush';
   view.innerHTML = `<div style="flex:1;padding:10px;display:flex"><textarea id="ta" spellcheck="false" style="flex:1;min-height:0"></textarea></div>
-    <div class="bar">${ext(f.name) === 'md' ? '<button class="btn g" id="pv">미리보기</button>' : ''}<button class="btn g" id="cp">복사</button><button class="btn g" id="rv">되돌리기</button><button class="btn" id="sv" disabled>PC에 저장</button></div>`;
+    <div class="bar">${ext(f.name) === 'md' ? '<button class="btn g" id="pv">미리보기</button>' : ''}<button class="btn g" id="cp">복사</button><button class="btn g" id="rv">되돌리기</button>${local && linkOn() && st.session ? '<button class="btn g" id="tp">PC로</button>' : ''}<button class="btn g" id="shr">공유</button><button class="btn" id="sv" disabled>${local ? '저장' : 'PC에 저장'}</button></div>`;
+  if ($('#tp')) $('#tp').onclick = async () => {
+    try { const r = await api('/api/upload?name=' + encodeURIComponent(f.name), 'PUT', $('#ta').value, { 'Content-Type': 'text/plain; charset=utf-8' }); if (r.status !== 200) throw new Error((JSON.parse(r.text || '{}').error) || '보내지 못했어요'); window.__toast('PC 의 받은 파일로 보냈어요'); } catch (e) { window.__toast(e.message); }
+  };
+  $('#shr').onclick = async () => { if (local) { if (!$('#sv').disabled) await local.save($('#ta').value); localShare(f.name); } else shareFile(f); };
   const ta = $('#ta'); ta.value = text; let orig = text, dirty = false;
   const upd = () => { dirty = ta.value !== orig; $('#sv').disabled = !dirty; };
   ta.oninput = upd;
@@ -441,6 +506,7 @@ function editText(f, text) {
   if ($('#pv')) $('#pv').onclick = () => { const box = $('#mdv'); if (box) { box.remove(); ta.parentElement.style.display = 'flex'; $('#pv').textContent = '미리보기'; return; } const d = document.createElement('div'); d.id = 'mdv'; d.className = 'mdview'; d.innerHTML = mdHtml(ta.value); ta.parentElement.style.display = 'none'; ta.parentElement.after(d); $('#pv').textContent = '편집'; };
   $('#cp').onclick = () => { ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { } ta.setSelectionRange(0, 0); window.__toast(ok ? '복사했어요' : '복사하지 못했어요'); };
   $('#sv').onclick = async () => {
+    if (local) { try { await local.save(ta.value); orig = ta.value; upd(); window.__toast('저장했어요'); } catch (e) { window.__toast(e.message); } return; }
     $('#sv').disabled = true;
     try {
       const r = await api('/api/upload?name=' + encodeURIComponent(f.name) + '&overwrite=1', 'PUT', ta.value, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -448,13 +514,14 @@ function editText(f, text) {
       orig = ta.value; upd(); window.__toast('PC 에 저장했어요 (이전 파일은 PC 의 .백업 폴더에 보관)');
     } catch (e) { window.__toast(e.message); upd(); }
   };
-  const leave = () => { if (!dirty) return showFiles(); backFn = leave; ask('저장하지 않은 수정이 있어요. 나갈까요?', '나가기').then(ok => { if (ok) { backFn = null; showFiles(); } }); };
+  const out = () => { activeDoc = ''; renderDocTabs(); local ? leaveLocal() : showFiles(); };
+  const leave = () => { if (!dirty) return out(); backFn = leave; ask('저장하지 않은 수정이 있어요. 나갈까요?', '나가기').then(ok => { if (ok) { backFn = null; out(); } }); };
   backFn = leave;
 }
 
 /* ---------- 폰 → PC ---------- */
 function showSend() {
-  setHeader(st.pc || 'PC', false); view.className = '';
+  tabs.hidden = true; backFn = () => { tab = 'home'; showFiles(); }; setHeader('PC로 보내기', true); view.className = '';
   view.innerHTML = `<div class="card"><h2>PC 로 파일 보내기</h2><p>폰의 파일을 골라 PC 의 '받은 파일' 폴더로 보내요.</p><button class="btn" id="pk">파일 고르기</button></div><p class="empty" id="res"></p>`;
   $('#pk').onclick = async () => {
     const p = await nat('pick'); if (p.cancel) return; if (p.error) return window.__toast(p.error);
@@ -466,7 +533,9 @@ function showSend() {
 }
 
 /* ---------- 좌우로 밀어서 탭 이동 ---------- */
-const TABS = ['home', 'files', 'send'];
+const TABS = ['home', 'link', 'settings'];
+const tabList = () => TABS.filter(x => x !== 'link' || linkOn());
+function renderTabs() { const b = tabs.querySelector('[data-tab="link"]'); if (b) b.hidden = !linkOn(); }
 (function swipe() {
   let x0 = 0, y0 = 0, t0 = 0, ok = false;
   document.addEventListener('touchstart', e => {
@@ -477,15 +546,61 @@ const TABS = ['home', 'files', 'send'];
     if (!ok) return; ok = false;
     const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
     if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6 || Date.now() - t0 > 700) return;
-    const i = TABS.indexOf(tab) + (dx < 0 ? 1 : -1);
-    if (i < 0 || i >= TABS.length) return;
-    tab = TABS[i];
+    const L = tabList(), i = L.indexOf(tab) + (dx < 0 ? 1 : -1);
+    if (i < 0 || i >= L.length) return;
+    tab = L[i];
     view.style.transition = 'none'; view.style.transform = `translateX(${dx < 0 ? 40 : -40}px)`; view.style.opacity = '.3';
     showFiles();
     requestAnimationFrame(() => requestAnimationFrame(() => { view.style.transition = 'transform .18s,opacity .18s'; view.style.transform = ''; view.style.opacity = ''; }));
   }, { passive: true });
 })();
 
+const FS = { s: 0.92, m: 1, l: 1.12 };
+const applyFs = () => { document.body.style.zoom = FS[localStorage.getItem('fs') || 'm'] || 1; };
+applyFs();
+
+async function showSettings() {
+  const u = await localUsage().catch(() => ({ n: 0, size: 0 })), fs = localStorage.getItem('fs') || 'm';
+  view.innerHTML = `
+    <div class="card"><h2>PC 연결 (테더링)</h2><p>PC 의 Multi Pad 와 같은 와이파이·USB 테더링으로 연결해 PC 문서를 보고 고치고, 파일·일정을 주고받아요. <b>꺼 두면 앱은 폰 안에서만 동작하고 PC 와 통신하지 않아요.</b></p>
+      <label class="sw"><input type="checkbox" id="slink" ${linkOn() ? 'checked' : ''}> PC 연결 사용</label>
+      ${linkOn() ? `<label class="sw"><input type="checkbox" id="sbr" ${browseOn() ? 'checked' : ''}> PC 파일 탐색기 사용 <small>(PC 파일을 골라 가져오기 · PC 에서도 허용 필요)</small></label><div class="kv"><span>연결된 PC</span><b>${esc(st.session ? st.pc + ' (' + st.host + ')' : '연결 안 됨')}</b></div>
+      ${st.session ? '<button class="btn g" id="sdc">연결 해제</button>' : '<button class="btn" id="sgo">테더링 탭에서 연결</button>'}
+      ${st.session ? '<button class="btn g" id="scal">일정 지금 동기화</button>' : ''}` : ''}</div>
+    <div class="card"><h2>내 문서</h2>
+      <div class="kv"><span>저장된 문서</span><b>${u.n}개 · ${kb(u.size)}</b></div>
+      <p>문서는 이 폰의 앱 안에만 저장돼요. 다른 앱·PC 로는 문서 화면의 <b>공유</b>로 내보낼 수 있어요.</p>
+      <button class="btn d" id="swipe">내 문서 모두 삭제</button></div>
+    <div class="card"><h2>화면</h2>
+      <div class="seg" id="sfs"><button data-v="s" class="${fs === 's' ? 'on' : ''}">작게</button><button data-v="m" class="${fs === 'm' ? 'on' : ''}">보통</button><button data-v="l" class="${fs === 'l' ? 'on' : ''}">크게</button></div></div>
+    <div class="card"><h2>보안 · 개인정보</h2>
+      <ul class="tips"><li>문서와 일정은 폰 안에만 있어요 (서버로 올리지 않아요)</li><li>PC 연결은 켠 경우에만 쓰고, 암호화(TLS)와 PC 인증서 확인을 거쳐요</li><li>화면 업데이트는 서명을 확인한 파일만 받아요</li><li>앱 데이터는 백업되지 않아요</li></ul></div>
+    <div class="card"><h2>앱 정보</h2>
+      <div class="kv"><span>화면 버전</span><b>${info.ui} (${esc(info.source)})</b></div>
+      <div class="kv"><span>앱 버전</span><b>${esc(info.apk)}</b></div>
+      <button class="btn g" id="supd">${updState === 'available' ? '새 화면 받기' : '업데이트 확인'}</button></div>`;
+  $('#slink').onchange = async e => {
+    if (e.target.checked) { localStorage.setItem('pclink', '1'); syncAsked = false; window.__toast('PC 연결을 켰어요 (테더링 탭)'); }
+    else { if (!await ask('PC 연결을 끌까요? 앱은 폰 안에서만 동작하고 PC 와 통신하지 않아요.', '끄기', true)) { e.target.checked = true; return; } localStorage.setItem('pclink', '0'); }
+    applyConn(); renderTabs(); showFiles();
+  };
+  if ($('#sbr')) $('#sbr').onchange = e => { localStorage.setItem('pcbrowse', e.target.checked ? '1' : '0'); window.__toast(e.target.checked ? 'PC 파일 탐색기를 켰어요 (PC 의 휴대폰 연결 창에서도 허용해야 해요)' : 'PC 파일 탐색기를 껐어요'); };
+  if ($('#sdc')) $('#sdc').onclick = async () => { if (await ask('PC 와의 연결을 해제할까요?', '해제', true)) { st.session = ''; save(); showSettings(); } };
+  if ($('#sgo')) $('#sgo').onclick = () => { tab = 'link'; showFiles(); };
+  if ($('#scal')) $('#scal').onclick = () => calSync(false);
+  $('#swipe').onclick = async () => { if (!u.n) return window.__toast('삭제할 문서가 없어요'); if (await ask('내 문서 ' + u.n + '개를 모두 삭제할까요? 되돌릴 수 없어요.', '모두 삭제', true)) { await LDB.clear(); window.__toast('삭제했어요'); showSettings(); } };
+  $('#sfs').querySelectorAll('button').forEach(b => b.onclick = () => { localStorage.setItem('fs', b.dataset.v); applyFs(); showSettings(); });
+  $('#supd').onclick = async () => {
+    const b = $('#supd'); b.disabled = true;
+    if (updState !== 'available') { b.textContent = '확인 중…'; const r = await nat('updateCheck'); updState = r.state;
+      if (r.state === 'available') { b.textContent = '새 화면 받기'; b.disabled = false; return window.__toast('새 화면 ' + r.version + ' 이(가) 있어요'); }
+      b.textContent = '업데이트 확인'; b.disabled = false;
+      return window.__toast(r.state === 'latest' ? '최신 화면이에요' : r.state === 'needApk' ? '앱을 새로 설치해야 해요' : (r.error || '확인하지 못했어요')); }
+    b.textContent = '받는 중…'; const r = await nat('updateApply');
+    if (r.state === 'applied') { window.__toast('적용했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 700); }
+    else { b.disabled = false; b.textContent = '새 화면 받기'; window.__toast(r.error || '받지 못했어요'); }
+  };
+}
 /* ---------- 설정 메뉴 / 업데이트 ---------- */
 let updState = null;
 function closeSheet() { const s = document.querySelector('.sheet'); if (s) s.remove(); }
@@ -516,11 +631,9 @@ function openMenu() {
 }
 
 /* ---------- 시작 ---------- */
-if (window.Native) { try { Native.setConn(st.host || '', st.port || 0, st.session || '', st.pc || ''); } catch (e) { } }
+applyConn(); renderTabs();
 (async function start() {
-  if (!st.session || !st.host) showConnect(); else {
-    view.innerHTML = '<p class="empty">PC 에 연결하는 중…</p>'; setHeader(st.pc || 'Multi Pad', false);
-    try { await api('/api/ping'); showFiles(); } catch (e) { setState('끊김', 'bad'); showConnect(e.auth ? e.message : 'PC 에 연결하지 못했어요. PC 가 켜져 있고 같은 와이파이인지 확인하고 QR 을 다시 찍어 주세요.'); }
-  }
-  if (window.Native) { Native.bootOk(); nat('updateCheck').then(r => { updState = r.state; if (r.state === 'available') window.__toast('새 화면이 있어요 (⋮ → 새 화면 받기)'); }); }
+  showFiles();   // PC 연결이 없어도 홈(내 문서·일정)은 쓸 수 있다
+  if (window.Native) setTimeout(() => window.__incoming(), 300);
+  if (window.Native) { Native.bootOk(); nat('updateCheck').then(r => { updState = r.state; if (r.state === 'available') window.__toast('새 화면이 있어요 (설정 탭 → 새 화면 받기)'); }); }
 })();
