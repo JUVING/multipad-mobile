@@ -75,7 +75,8 @@ function setState(txt, cls) { stateEl.hidden = !txt; stateEl.textContent = txt |
 
 /* ---------- 화면 이동 ---------- */
 let backFn = null, tab = 'home';
-window.__back = () => { if (document.querySelector('.sheet')) { closeSheet(); return true; } if (backFn) { const f = backFn; backFn = null; f(); return true; } return false; };
+let exitAsking = false;
+window.__back = () => { if (document.querySelector('.sheet')) { closeSheet(); return true; } if (backFn) { const f = backFn; backFn = null; f(); return true; } if (tab !== 'home') { tab = 'home'; showFiles(); return true; } if (!exitAsking) { exitAsking = true; ask('앱을 종료할까요?', '종료', true).then(y => { exitAsking = false; if (y) { try { Native.quit(); } catch (e) { } } }); } return true; };
 backBtn.onclick = () => window.__back();
 $('#menu').onclick = () => { tab = 'settings'; showFiles(); };
 tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.tab; showFiles(); });
@@ -159,6 +160,7 @@ const fileRow = f => { const d = document.createElement('div'); d.className = 'f
 
 /* ---------- 홈 / 파일 ---------- */
 let files = [], scope = 'share', ftype = 'all', fquery = '';
+let showSeq = 0;
 async function loadFiles() { const r = await api('/api/files'); files = JSON.parse(r.text); setState('연결됨', 'ok'); }
 function connFail(e) {
   setState('끊김', 'bad'); if (e.auth) return showConnect(e.message);
@@ -172,9 +174,9 @@ async function showFiles() {
   setHeader(tab === 'home' ? 'Multi Pad' : tab === 'link' ? '테더링' : '설정', false);
   if (tab === 'link') return showLink();
   if (tab === 'settings') return showSettings();
-  view.innerHTML = '<p class="empty">불러오는 중…</p>';
-  try { if (!linkOn() || !st.session || !st.host) throw Object.assign(new Error('연결 안 됨'), { off: true }); await loadFiles(); }
-  catch (e) { if (tab === 'home') { files = []; setState(linkOn() ? (st.session ? '끊김' : '연결 안 됨') : '', 'bad'); return showHome(true); } if (e.off) return showLinkNeeded(); return connFail(e); }
+  view.innerHTML = '<p class="empty">불러오는 중…</p>'; const mySeq = ++showSeq;
+  try { if (!linkOn() || !st.session || !st.host) throw Object.assign(new Error('연결 안 됨'), { off: true }); await Promise.race([loadFiles(), new Promise((_, no) => setTimeout(() => no(new Error('PC 응답이 없어요')), 12000))]); if (mySeq !== showSeq) return; }
+  catch (e) { if (mySeq !== showSeq) return; if (tab === 'home') { files = []; setState(linkOn() ? (st.session ? '끊김' : '연결 안 됨') : '', 'bad'); return showHome(true); } if (e.off) return showLinkNeeded(); return connFail(e); }
   if (tab === 'home') { showHome(false); allowSync(); if (!syncAsked) { syncAsked = true; calSync(true); } }
 }
 
@@ -250,7 +252,12 @@ function calAdd(onDone) {
   };
 }
 
-function showLinkNeeded() { view.innerHTML = '<p class="empty">PC 와 연결하면 볼 수 있어요</p><button class="btn" id="gl">테더링 · 연결</button>'; $('#gl').onclick = () => { tab = 'link'; showFiles(); }; }
+/* 연결 버튼: 이전에 연결한 PC 가 있으면 다시 연결할지 먼저 묻는다 */
+async function goConnect() {
+  if (st.host && st.pc && !st.session) { if (!await ask('이전에 연결한 PC 가 있어요.\n' + st.pc + ' (' + st.host + ')\n다시 연결할까요?', '연결')) return; return showConnect(); }
+  tab = 'link'; showFiles();
+}
+function showLinkNeeded() { view.innerHTML = '<p class="empty">PC 와 연결하면 볼 수 있어요</p><button class="btn" id="gl">테더링 · 연결</button>'; $('#gl').onclick = goConnect; }
 
 /* ---------- 메인 화면: 보기 · 작성 · 수정 (폰 안에서 동작, PC 연결은 선택) ---------- */
 function showHome(offline) {
@@ -269,7 +276,7 @@ function showHome(offline) {
   localList($('#mydocs')).catch(lErr);
   calRows($('#calbox')); if ($('#cal-sync')) $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => { calSel = new Date(); calSel.setHours(0, 0, 0, 0); calEdit(null); }; $('#cal-open').onclick = () => { calCur = new Date(); calCur.setDate(1); calSel = new Date(); calSel.setHours(0, 0, 0, 0); showCalendar(); };
   $('#imp').onclick = localImport;
-  if ($('#hero-link')) $('#hero-link').onclick = () => { tab = 'link'; showFiles(); };
+  if ($('#hero-link')) $('#hero-link').onclick = goConnect;
   view.querySelectorAll('.quick [data-k]').forEach(b => b.onclick = () => localCreate(b.dataset.k));
   if (solo) { } else if (offline) $('#pcfiles').innerHTML = '<p class="empty small">PC 와 연결하면 PC 의 문서를 열어 보고 고칠 수 있어요 (테더링 탭)</p>'; else showFileList($('#pcfiles'));
   if ($('#go-browse')) $('#go-browse').onclick = () => { if (!st.session) return window.__toast('PC 와 연결한 뒤 쓸 수 있어요'); showBrowse(''); };
@@ -387,9 +394,19 @@ async function openFile(f) {
     if (e === 'docx' || e === 'pptx') {
       const r = await api('/api/view?name=' + n);
       if (r.status !== 200) throw new Error('열 수 없어요 (' + r.status + ')');
-      view.innerHTML = `<iframe sandbox="" id="fr"></iframe><div class="bar"><button class="btn g" id="zo">축소</button><button class="btn g" id="zi">확대</button><button class="btn" id="ed">수정</button><button class="btn g" id="sh">공유</button></div>`;
-      const fr = $('#fr'); fr.srcdoc = r.text; let z = 1;
-      $('#zo').onclick = () => { z = Math.max(.4, z - .2); fr.style.zoom = z; }; $('#zi').onclick = () => { z = Math.min(3, z + .2); fr.style.zoom = z; };
+      const bar = `<div class="bar"><button class="btn g" id="zo">축소</button><button class="btn g" id="zi">확대</button><button class="btn" id="ed">수정</button><button class="btn g" id="sh">공유</button></div>`;
+      if (e === 'pptx') {
+        view.innerHTML = `<div id="frw" style="flex:1;overflow:auto;background:#17191e"><div id="frs" style="position:relative"><iframe sandbox="allow-same-origin" id="fr" style="position:absolute;left:0;top:0;width:1000px;flex:none;transform-origin:0 0"></iframe></div></div>` + bar;
+        const fr = $('#fr'), bx = $('#frs'), wr = $('#frw'); let k = wr.clientWidth / 1000, H = 800;
+        const ap = () => { fr.style.transform = `scale(${k})`; fr.style.height = H + 'px'; bx.style.width = 1000 * k + 'px'; bx.style.height = H * k + 'px'; };
+        fr.onload = () => { try { H = fr.contentDocument.documentElement.scrollHeight; } catch (x) { } ap(); };
+        fr.srcdoc = r.text; ap();
+        $('#zo').onclick = () => { k = Math.max(.2, k * .8); ap(); }; $('#zi').onclick = () => { k = Math.min(3, k * 1.25); ap(); };
+      } else {
+        view.innerHTML = `<iframe sandbox="" id="fr"></iframe>` + bar;
+        const fr = $('#fr'); fr.srcdoc = r.text; let z = 1;
+        $('#zo').onclick = () => { z = Math.max(.4, z - .2); fr.style.zoom = z; }; $('#zi').onclick = () => { z = Math.min(3, z + .2); fr.style.zoom = z; };
+      }
       $('#ed').onclick = () => showParas(f);
       $('#sh').onclick = () => shareFile(f);
     } else if (T_IMG.includes(e)) {
@@ -482,7 +499,7 @@ async function showParas(f, ad) {
   const isPpt = doc.kind === 'pptx', sv = ad.where === 'PC' ? 'PC에 저장' : '저장';
   backFn = () => openFile(f); setHeader(f.name + ' · 수정', true);
   let h = '<div class="paras">';
-  if (isPpt) doc.slides.forEach((s, si) => { h += `<h4>슬라이드 ${si + 1}</h4>`; s.paras.forEach((t, pi) => { if (t.trim()) h += `<div class="para" data-s="${si}" data-p="${pi}">${esc(t)}</div>`; }); });
+  if (isPpt) doc.slides.forEach((s, si) => { const it = s.paras.map((t, pi) => t.trim() ? `<div class="para" data-s="${si}" data-p="${pi}">${esc(t)}</div>` : '').join(''); h += `<div class="scard"><h4>슬라이드 ${si + 1} / ${doc.slides.length}</h4>${it || '<p class="empty" style="padding:6px">(글자 없음)</p>'}</div>`; });
   else { doc.paras.forEach((t, pi) => { h += `<div class="para${t.trim() ? '' : ' blank'}" data-p="${pi}">${t.trim() ? esc(t) : '(빈 줄)'}</div>`; }); if (!doc.paras.length) h += '<p class="empty">내용이 없어요</p><button class="btn" id="first">첫 문단 쓰기</button>'; }
   view.className = ''; view.innerHTML = h + '</div>';
   if ($('#first')) $('#first').onclick = () => sheetInput('첫 문단', '', async v => { await ad.edit({ p: 0, op: 'add', text: v }); showParas(f, ad); }, ad.where);
@@ -630,7 +647,7 @@ async function showSettings() {
   if ($('#sbr')) $('#sbr').onchange = e => { localStorage.setItem('pcbrowse', e.target.checked ? '1' : '0'); window.__toast(e.target.checked ? '켰어요 (PC 설정 > 테더링 에서도 허용해야 해요)' : '껐어요'); };
   if ($('#sclip')) $('#sclip').onchange = e => { localStorage.setItem('pcclip', e.target.checked ? '1' : '0'); window.__toast(e.target.checked ? '켰어요 (PC 설정 > 테더링 에서도 허용해야 해요)' : '껐어요'); };
   if ($('#sdc')) $('#sdc').onclick = async () => { if (await ask('PC 와의 연결을 해제할까요?', '해제', true)) { st.session = ''; save(); showSettings(); } };
-  if ($('#sgo')) $('#sgo').onclick = () => { tab = 'link'; showFiles(); };
+  if ($('#sgo')) $('#sgo').onclick = goConnect;
   if ($('#scal')) $('#scal').onclick = () => calSync(false);
   $('#swipe').onclick = async () => { if (!u.n) return window.__toast('삭제할 문서가 없어요'); if (await ask('내 문서 ' + u.n + '개를 모두 삭제할까요? 되돌릴 수 없어요.', '모두 삭제', true)) { await LDB.clear(); window.__toast('삭제했어요'); showSettings(); } };
   $('#sfs').querySelectorAll('button').forEach(b => b.onclick = () => { localStorage.setItem('fs', b.dataset.v); applyFs(); showSettings(); });
