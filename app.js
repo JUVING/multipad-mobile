@@ -22,13 +22,18 @@ const linkOn = () => localStorage.getItem('pclink') === '1';
 const linkUntil = () => +localStorage.getItem('pcuntil') || 0;
 let xferBusy = 0;
 const ticksLeft = () => { const m = Math.max(0, Math.round((linkUntil() - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; };
-function linkExpireCheck() {
+let extAsking = false;
+async function linkExpireCheck() {
   const u = linkUntil(); if (!linkOn() || !u || Date.now() < u) return;
-  if (xferBusy > 0 || (activeDoc && activeDocPc)) return;
+  if (xferBusy > 0 || (activeDoc && activeDocPc) || extAsking) return;
+  extAsking = true;
+  const m = +localStorage.getItem('pcdur') || 10;
+  const yes = await Promise.race([ask('PC 연결 허용 시간이 끝났어요.\n' + m + '분 더 연장할까요?', '연장'), new Promise(r => setTimeout(() => { closeSheet(); r(false); }, 30000))]);
+  extAsking = false;
+  if (yes) { localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); return window.__toast('연장했어요'); }
   localStorage.setItem('pclink', '0'); localStorage.removeItem('pcuntil'); applyConn(); renderTabs();
-  window.__toast('허용 시간이 끝나 PC 연결을 껐어요'); if (!document.querySelector('.sheet') && !activeDoc) showFiles();
-}
-setInterval(linkExpireCheck, 15000);
+  window.__toast('PC 연결을 껐어요'); if (!document.querySelector('.sheet') && !activeDoc) showFiles();
+}setInterval(linkExpireCheck, 15000);
 /* 화면을 2분 넘게 떠나면(앱 쪽에서 감지) PC 연결을 끊고 끈다. 다시 켜면 PC 연결은 꺼진 상태 */
 function lockNow() { st.session = ''; try { save(); } catch (e) { } localStorage.setItem('pclink', '0'); localStorage.removeItem('pcuntil'); try { applyConn(); } catch (e) { } }
 window.__lock = lockNow;
@@ -248,7 +253,7 @@ function showHome(offline) {
     </div>
     <h3 class="sec">내 문서 <span class="act" id="imp">⤓ 폰에서 가져오기</span></h3><div id="mydocs"></div>
     <h3 class="sec">다가오는 일정 <span class="act" id="cal-add">＋ 추가</span><span class="act" id="cal-open">▦ 달력</span>${solo ? '' : '<span class="act" id="cal-sync">동기화</span>'}</h3><div id="calbox"></div>
-    ${solo ? '' : `<h3 class="sec">PC 파일 ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span></h3>${clipOn() ? '<div class="quick two"><button id="clip-get"><i>⎘</i>PC 클립보드 가져오기</button><button id="clip-put"><i>⎗</i>폰 클립보드 보내기</button></div>' : ''}<div id="pcfiles"></div>`}
+    ${solo ? '' : `<h3 class="sec">PC 파일 ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span><span class="act" id="go-refresh" aria-label="새로고침">⟳</span></h3>${clipOn() ? '<div class="quick two"><button id="clip-get"><i>⎘</i>PC 클립보드 가져오기</button><button id="clip-put"><i>⎗</i>폰 클립보드 보내기</button></div>' : ''}<div id="pcfiles"></div>`}
     <p class="hint">${solo ? '다른 앱에서 <b>공유 → Multi Pad 모바일</b> 로 보내도 열려요' : '다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내면 폰에 저장하지 않고 바로 PC 로 복사돼요.'}</p>`;
   localList($('#mydocs')).catch(lErr);
   calRows($('#calbox')); if ($('#cal-sync')) $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => { calSel = new Date(); calSel.setHours(0, 0, 0, 0); calEdit(null); }; $('#cal-open').onclick = () => { calCur = new Date(); calCur.setDate(1); calSel = new Date(); calSel.setHours(0, 0, 0, 0); showCalendar(); };
@@ -258,6 +263,7 @@ function showHome(offline) {
   if (solo) { } else if (offline) $('#pcfiles').innerHTML = '<p class="empty small">PC 와 연결하면 PC 의 문서를 열어 보고 고칠 수 있어요 (테더링 탭)</p>'; else showFileList($('#pcfiles'));
   if ($('#go-browse')) $('#go-browse').onclick = () => { if (!st.session) return window.__toast('PC 와 연결한 뒤 쓸 수 있어요'); showBrowse(''); };
   if ($('#clip-get')) { $('#clip-get').onclick = clipFromPc; $('#clip-put').onclick = clipToPc; }
+  if ($('#go-refresh')) $('#go-refresh').onclick = async () => { window.__toast('공유 폴더를 새로 읽어요…'); await showFiles(); };
   if ($('#go-send')) $('#go-send').onclick = () => { if (!st.session) return window.__toast('PC 와 연결한 뒤 보낼 수 있어요'); showSend(); };
 }
 
@@ -583,34 +589,35 @@ const applyFs = () => { document.body.style.zoom = FS[localStorage.getItem('fs')
 applyFs();
 
 async function showSettings() {
-  const u = await localUsage().catch(() => ({ n: 0, size: 0 })), fs = localStorage.getItem('fs') || 'm';
+  const u = await localUsage().catch(() => ({ n: 0, size: 0 })), fs = localStorage.getItem('fs') || 'm', on = linkOn(), dur = +localStorage.getItem('pcdur') || (localStorage.getItem('pcdur') === '0' ? 0 : 10);
+  const tg = (id, c) => `<label class="tg"><input type="checkbox" id="${id}" ${c ? 'checked' : ''}><i></i></label>`;
   view.innerHTML = `
-    <div class="card"><h2>PC 연결 (테더링)</h2><p>PC 의 Multi Pad 와 같은 와이파이·USB 테더링으로 연결해 PC 문서를 보고 고치고, 파일·일정을 주고받아요. <b>꺼 두면 앱은 폰 안에서만 동작하고 PC 와 통신하지 않아요.</b></p>
-      <label class="sw"><input type="checkbox" id="slink" ${linkOn() ? 'checked' : ''}> PC 연결 사용</label>
-      ${linkOn() ? `<div class="kv"><span>허용 시간</span><select id="sdur">${LINK_OPTS.map(([l, m]) => `<option value="${m}" ${(+localStorage.getItem('pcdur') || 0) === m ? 'selected' : ''}>${l}</option>`).join('')}</select></div><p class="small">${linkUntil() ? ticksLeft() + ' 뒤 자동으로 꺼져요 (파일 주고받는 중이면 끝날 때까지 유지)' : '끄기 전까지 계속 켜져 있어요'}</p>` : ''}
-      ${linkOn() ? `<label class="sw"><input type="checkbox" id="sclip" ${clipOn() ? 'checked' : ''}> 클립보드 공유 <small>(누를 때만 · PC 에서도 허용 필요)</small></label><label class="sw"><input type="checkbox" id="sbr" ${browseOn() ? 'checked' : ''}> PC 파일 탐색기 사용 <small>(PC 파일을 골라 가져오기 · PC 에서도 허용 필요)</small></label><div class="kv"><span>연결된 PC</span><b>${esc(st.session ? st.pc + ' (' + st.host + ')' : '연결 안 됨')}</b></div>
-      ${st.session ? '<button class="btn g" id="sdc">연결 해제</button>' : '<button class="btn" id="sgo">테더링 탭에서 연결</button>'}
-      ${st.session ? '<button class="btn g" id="scal">일정 지금 동기화</button>' : ''}` : ''}</div>
-    <div class="card"><h2>내 문서</h2>
-      <div class="kv"><span>저장된 문서</span><b>${u.n}개 · ${kb(u.size)}</b></div>
-      <p>문서는 이 폰의 앱 안에만 저장돼요. 다른 앱·PC 로는 문서 화면의 <b>공유</b>로 내보낼 수 있어요.</p>
-      <button class="btn d" id="swipe">내 문서 모두 삭제</button></div>
-    <div class="card"><h2>화면</h2>
-      <div class="seg" id="sfs"><button data-v="s" class="${fs === 's' ? 'on' : ''}">작게</button><button data-v="m" class="${fs === 'm' ? 'on' : ''}">보통</button><button data-v="l" class="${fs === 'l' ? 'on' : ''}">크게</button></div></div>
-    <div class="card"><h2>보안 · 개인정보</h2>
-      <ul class="tips"><li>문서와 일정은 폰 안에만 있어요 (서버로 올리지 않아요)</li><li>PC 연결은 켠 경우에만 쓰고, 암호화(TLS)와 PC 인증서 확인을 거쳐요</li><li>화면 업데이트는 서명을 확인한 파일만 받아요</li><li>앱 데이터는 백업되지 않아요</li></ul></div>
-    <div class="card"><h2>앱 정보</h2>
-      <div class="kv"><span>화면 버전</span><b>${info.ui} (${esc(info.source)})</b></div>
-      <div class="kv"><span>앱 버전</span><b>${esc(info.apk)}</b></div>
-      <button class="btn g" id="supd">${updState === 'available' ? '새 화면 받기' : '업데이트 확인'}</button></div>`;
+    <div class="sg"><h4>PC 연결 (테더링)</h4>
+      <div class="srow"><span>PC 연결 사용<small>꺼 두면 앱은 폰 안에서만 동작하고 통신하지 않아요</small></span>${tg('slink', on)}</div>
+      ${on ? `<div class="srow"><span>허용 시간<small>${linkUntil() ? ticksLeft() + ' 뒤 자동으로 꺼져요 (전송 중엔 유지)' : '끄기 전까지 켜져 있어요'}</small></span><select id="sdur">${LINK_OPTS.map(([l, m]) => `<option value="${m}" ${dur === m ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="srow"><span>PC 파일 탐색기<small>PC 에서도 허용 필요</small></span>${tg('sbr', browseOn())}</div>
+      <div class="srow"><span>클립보드 공유<small>누를 때만 · PC 에서도 허용 필요</small></span>${tg('sclip', clipOn())}</div>
+      <div class="srow"><span>연결된 PC<small>${esc(st.session ? st.pc + ' (' + st.host + ')' : '연결 안 됨')}</small></span>${st.session ? '<button class="btn g" id="sdc">해제</button>' : '<button class="btn" id="sgo">연결</button>'}</div>
+      ${st.session ? '<div class="srow"><span>일정 동기화<small>PC 캘린더와 지금 맞추기</small></span><button class="btn g" id="scal">동기화</button></div>' : ''}` : ''}</div>
+    <div class="sg"><h4>내 문서</h4>
+      <div class="srow"><span>저장된 문서<small>이 폰의 앱 안에만 저장돼요</small></span><b>${u.n}개 · ${kb(u.size)}</b></div>
+      <div class="srow"><span>모두 삭제<small>되돌릴 수 없어요</small></span><button class="btn d" id="swipe">삭제</button></div></div>
+    <div class="sg"><h4>화면</h4>
+      <div class="srow"><span>글자 크기</span><div class="seg inl" id="sfs"><button data-v="s" class="${fs === 's' ? 'on' : ''}">작게</button><button data-v="m" class="${fs === 'm' ? 'on' : ''}">보통</button><button data-v="l" class="${fs === 'l' ? 'on' : ''}">크게</button></div></div></div>
+    <div class="sg"><h4>보안 · 개인정보</h4>
+      <div class="srow"><span>문서·일정은 폰 안에만 있고 서버로 올리지 않아요<small>PC 연결은 암호화(TLS)+PC 인증서 확인 · 화면 나간 지 2분 지나면 연결을 끊고 앱을 꺼요 · 업데이트는 서명 확인 후 적용 · 앱 데이터는 백업 안 됨</small></span></div></div>
+    <div class="sg"><h4>앱 정보</h4>
+      <div class="srow"><span>화면 버전</span><b>${info.ui} (${esc(info.source)})</b></div>
+      <div class="srow"><span>앱 버전</span><b>${esc(info.apk)}</b></div>
+      <div class="srow"><span>업데이트</span><button class="btn g" id="supd">${updState === 'available' ? '새 화면 받기' : '확인'}</button></div></div>`;
   $('#slink').onchange = async e => {
-    if (e.target.checked) { localStorage.setItem('pclink', '1'); if (!localStorage.getItem('pcdur')) localStorage.setItem('pcdur', '60'); const m = +localStorage.getItem('pcdur'); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil'); syncAsked = false; window.__toast('PC 연결을 켰어요 (테더링 탭)'); }
-    else { if (!await ask('PC 연결을 끌까요? 앱은 폰 안에서만 동작하고 PC 와 통신하지 않아요.', '끄기', true)) { e.target.checked = true; return; } localStorage.setItem('pclink', '0'); }
+    if (e.target.checked) { localStorage.setItem('pclink', '1'); if (!localStorage.getItem('pcdur')) localStorage.setItem('pcdur', '10'); const m = +localStorage.getItem('pcdur'); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil'); syncAsked = false; window.__toast('PC 연결을 켰어요 (테더링 탭)'); }
+    else { if (!await ask('PC 연결을 끌까요? 앱은 폰 안에서만 동작하고 PC 와 통신하지 않아요.', '끄기', true)) { e.target.checked = true; return; } localStorage.setItem('pclink', '0'); localStorage.removeItem('pcuntil'); }
     applyConn(); renderTabs(); showFiles();
   };
   if ($('#sdur')) $('#sdur').onchange = e => { const m = +e.target.value; localStorage.setItem('pcdur', String(m)); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil'); showSettings(); };
-  if ($('#sclip')) $('#sclip').onchange = e => { localStorage.setItem('pcclip', e.target.checked ? '1' : '0'); window.__toast(e.target.checked ? '클립보드 공유를 켰어요 (PC 설정 > 휴대폰 에서도 허용해야 해요)' : '클립보드 공유를 껐어요'); };
-  if ($('#sbr')) $('#sbr').onchange = e => { localStorage.setItem('pcbrowse', e.target.checked ? '1' : '0'); window.__toast(e.target.checked ? 'PC 파일 탐색기를 켰어요 (PC 의 휴대폰 연결 창에서도 허용해야 해요)' : 'PC 파일 탐색기를 껐어요'); };
+  if ($('#sbr')) $('#sbr').onchange = e => { localStorage.setItem('pcbrowse', e.target.checked ? '1' : '0'); window.__toast(e.target.checked ? '켰어요 (PC 설정 > 테더링 에서도 허용해야 해요)' : '껐어요'); };
+  if ($('#sclip')) $('#sclip').onchange = e => { localStorage.setItem('pcclip', e.target.checked ? '1' : '0'); window.__toast(e.target.checked ? '켰어요 (PC 설정 > 테더링 에서도 허용해야 해요)' : '껐어요'); };
   if ($('#sdc')) $('#sdc').onclick = async () => { if (await ask('PC 와의 연결을 해제할까요?', '해제', true)) { st.session = ''; save(); showSettings(); } };
   if ($('#sgo')) $('#sgo').onclick = () => { tab = 'link'; showFiles(); };
   if ($('#scal')) $('#scal').onclick = () => calSync(false);
@@ -620,7 +627,7 @@ async function showSettings() {
     const b = $('#supd'); b.disabled = true;
     if (updState !== 'available') { b.textContent = '확인 중…'; const r = await nat('updateCheck'); updState = r.state;
       if (r.state === 'available') { b.textContent = '새 화면 받기'; b.disabled = false; return window.__toast('새 화면 ' + r.version + ' 이(가) 있어요'); }
-      b.textContent = '업데이트 확인'; b.disabled = false;
+      b.textContent = '확인'; b.disabled = false;
       return window.__toast(r.state === 'latest' ? '최신 화면이에요' : r.state === 'needApk' ? '앱을 새로 설치해야 해요' : (r.error || '확인하지 못했어요')); }
     b.textContent = '받는 중…'; const r = await nat('updateApply');
     if (r.state === 'applied') { window.__toast('적용했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 700); }
