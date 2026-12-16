@@ -72,12 +72,14 @@ async function localList(box) {
   const l = await LDB.list();
   if (!l.length) { box.innerHTML = '<p class="empty small">아직 문서가 없어요. 위에서 새로 만들거나 ‘폰에서 가져오기’ 로 열어 보세요</p>'; return; }
   box.innerHTML = '';
-  l.forEach(f => {
+  const LIM = 4, all = box.dataset.all === '1', shown = all ? l : l.slice(0, LIM);
+  shown.forEach(f => {
     const d = document.createElement('div'); d.className = 'file';
     d.innerHTML = `<div class="ico t-${esc(ext(f.name))}">${esc(ext(f.name).slice(0, 4).toUpperCase() || 'FILE')}</div><div class="nm"><b>${esc(f.name)}</b><small>${typeLabel(f.name)} · ${kb(f.size)} · ${esc(new Date(f.mod).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small></div><button class="x" aria-label="삭제">×</button>`;
     d.onclick = async ev => { if (ev.target.classList.contains('x')) { if (await ask('"' + f.name + '" 문서를 삭제할까요? (되돌릴 수 없어요)', '삭제', true)) { await LDB.del(f.name); localList(box); } return; } localOpen(f.name); };
     box.appendChild(d);
   });
+  if (l.length > LIM) { const m = document.createElement('a'); m.className = 'more'; m.textContent = all ? '접기' : '전체 ' + l.length + '개 보기'; m.onclick = () => { box.dataset.all = all ? '0' : '1'; localList(box); }; box.appendChild(m); }
 }
 
 /* ---------- 열기 ---------- */
@@ -248,21 +250,22 @@ async function pdfView(f, rec) {
   if (rec.size > 25 * 1048576) throw new Error('PDF 가 너무 커요 (최대 25MB)');
   window.__toast('PDF 여는 중…');
   const s = await nat('saveBytes', f.name, b64of(rec.data)); if (s.error) throw new Error(s.error);
-  const first = await nat('pdfPage', s.path, 0, Math.min(1400, Math.round(screen.width * (window.devicePixelRatio || 2))));
-  if (first.error) throw new Error(first.error);
+  return pdfShow(f, s.path, () => localShare(f.name));
+}
+async function pdfShow(f, path, share) {
+  const w = Math.min(1400, Math.round(screen.width * (window.devicePixelRatio || 2)));
+  const first = await nat('pdfPage', path, 0, w); if (first.error) throw new Error(first.error);
   const n = first.pages; view.className = 'flush';
-  view.innerHTML = `<div class="pdfv" id="pv"></div><div class="bar"><button class="btn g" id="sh">공유</button></div>`;
-  $('#sh').onclick = () => localShare(f.name);
-  const box = $('#pv'); const imgs = [];
+  view.innerHTML = `<div class="pdfv" id="pv"></div><div class="bar"><span class="pg" id="pgn">1 / ${n}</span><button class="btn g" id="sh">공유</button></div>`;
+  $('#sh').onclick = share;
+  const box = $('#pv'), imgs = [];
   for (let i = 0; i < n; i++) { const im = document.createElement('img'); im.className = 'pdfp'; im.alt = (i + 1) + '쪽'; im.dataset.i = i; box.appendChild(im); imgs.push(im); }
   imgs[0].src = '/docs/' + encodeURIComponent(first.img);
-  const w = Math.min(1400, Math.round(screen.width * (window.devicePixelRatio || 2)));
   let busy = false; const queue = [];
-  const pump = async () => { if (busy) return; busy = true; while (queue.length) { const im = queue.shift(); if (im.src) continue; const r = await nat('pdfPage', s.path, +im.dataset.i, w); if (r.img) im.src = '/docs/' + encodeURIComponent(r.img); } busy = false; };
-  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { queue.push(e.target); io.unobserve(e.target); pump(); } }), { root: box, rootMargin: '600px 0px' });
+  const pump = async () => { if (busy) return; busy = true; while (queue.length) { const im = queue.shift(); if (im.getAttribute('src')) continue; const r = await nat('pdfPage', path, +im.dataset.i, w); if (r.img) im.src = '/docs/' + encodeURIComponent(r.img); } busy = false; };
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { queue.push(e.target); io.unobserve(e.target); pump(); $('#pgn') && ($('#pgn').textContent = (+e.target.dataset.i + 1) + ' / ' + n); } }), { root: box, rootMargin: '600px 0px' });
   imgs.forEach(im => { im.style.minHeight = '60vh'; io.observe(im); });
 }
-
 /* ---------- 저장 공간 (설정) ---------- */
 async function localUsage() { const l = await LDB.list(); return { n: l.length, size: l.reduce((a, x) => a + x.size, 0) }; }
 
@@ -289,6 +292,7 @@ async function showBrowse(path) {
     d.onclick = () => it.dir ? showBrowse(it.path) : browsePull(it);
     box.appendChild(d);
   });
+  if (l.length > LIM) { const m = document.createElement('a'); m.className = 'more'; m.textContent = all ? '접기' : '전체 ' + l.length + '개 보기'; m.onclick = () => { box.dataset.all = all ? '0' : '1'; localList(box); }; box.appendChild(m); }
 }
 async function browsePull(it) {
   if (it.size > MAX_LOCAL) return window.__toast('너무 커요 (최대 40MB)');

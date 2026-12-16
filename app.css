@@ -102,3 +102,14 @@ table.mdt{border-collapse:collapse;margin:.6em 0}table.mdt th,table.mdt td{borde
 .hero .btn{flex:none;writing-mode:horizontal-tb;min-width:64px;text-align:center}
 .hero>div{min-width:0}
 .path{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:8px 12px;color:var(--mu)}.path .chip{padding:4px 10px;border-radius:14px;border:1px solid var(--bd,#343c49);background:transparent;color:inherit;white-space:nowrap}.t-dir{background:#3b6fa8}
+.pg{flex:1;align-self:center;color:var(--mu);padding-left:6px}
+/* 한 화면에 맞추기: 홈은 스크롤 없이 보이도록 촘촘하게 */
+#view{padding:10px 12px}
+.hero{padding:10px 12px;gap:10px;margin-bottom:0}.hero img{width:40px;height:40px;border-radius:11px}.hero b{font-size:16px}.hero small{font-size:12px}
+.sec{margin:12px 2px 4px;font-size:12px}
+.quick{gap:6px}.quick button{padding:8px 2px;border-radius:12px;font-size:12px}.quick i{font-size:18px;margin-bottom:1px}
+.file{padding:8px 6px;gap:10px}.file .ico{width:34px;height:34px;font-size:11px}
+.empty.small{padding:8px 4px;font-size:13px}
+.more{display:block;text-align:center;color:var(--ac);padding:8px;font-size:13px}
+.hint{font-size:11px;margin:8px 4px}
+.card{padding:12px;margin-bottom:10px}

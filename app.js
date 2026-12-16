@@ -9,7 +9,8 @@ const T_IMG = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
 /* ---------- 폰 기능 호출 (Promise) ---------- */
 let seq = 0; const pend = {};
 window.__cb = (id, s) => { const f = pend[id]; if (f) { delete pend[id]; f(JSON.parse(s)); } };
-const nat = (fn, ...a) => new Promise(r => { const id = ++seq; pend[id] = r; try { Native[fn](id, ...a); } catch (e) { delete pend[id]; r({ error: String(e) }); } });
+const XF = ['download', 'http', 'uploadPicked', 'uploadSaved'];
+const nat = (fn, ...a) => new Promise(r0 => { const id = ++seq; let r = r0; if (XF.includes(fn)) { xferBusy++; r = v => { xferBusy--; r0(v); }; } pend[id] = r; try { Native[fn](id, ...a); } catch (e) { delete pend[id]; r({ error: String(e) }); } });
 const info = JSON.parse(window.Native ? Native.info() : '{"ui":0,"source":"-","apk":"-","model":"폰"}');
 
 /* ---------- 저장된 연결 ---------- */
@@ -17,6 +18,18 @@ const st = { host: '', port: 0, session: '', pc: '' };
 try { Object.assign(st, JSON.parse(localStorage.getItem('conn') || '{}')); } catch (e) { }
 /* PC 연결(테더링)은 선택 기능: 설정에서 켜야 쓴다 (기본 꺼짐 — 꺼져 있으면 네트워크를 전혀 쓰지 않는 단독 앱) */
 const linkOn = () => localStorage.getItem('pclink') === '1';
+/* PC 연결 허용 시간: 끝나면 자동으로 끄되, 파일을 주고받는 중이거나 PC 문서를 열어 둔 동안은 유지 */
+const linkUntil = () => +localStorage.getItem('pcuntil') || 0;
+let xferBusy = 0;
+const ticksLeft = () => { const m = Math.max(0, Math.round((linkUntil() - Date.now()) / 60000)); return m >= 60 ? Math.floor(m / 60) + '시간 ' + (m % 60) + '분' : m + '분'; };
+function linkExpireCheck() {
+  const u = linkUntil(); if (!linkOn() || !u || Date.now() < u) return;
+  if (xferBusy > 0 || (activeDoc && activeDocPc)) return;
+  localStorage.setItem('pclink', '0'); localStorage.removeItem('pcuntil'); applyConn(); renderTabs();
+  window.__toast('허용 시간이 끝나 PC 연결을 껐어요'); if (!document.querySelector('.sheet') && !activeDoc) showFiles();
+}
+setInterval(linkExpireCheck, 15000);
+const LINK_OPTS = [['30분', 30], ['1시간', 60], ['4시간', 240], ['8시간', 480], ['계속', 0]];
 const applyConn = () => { try { Native.setConn(linkOn() ? st.host || '' : '', linkOn() ? st.port || 0 : 0, linkOn() ? st.session || '' : '', linkOn() ? st.pc || '' : ''); } catch (e) { } };
 const save = () => { localStorage.setItem('conn', JSON.stringify(st)); applyConn(); };
 const base = () => `https://${st.host}:${st.port}`;
@@ -102,7 +115,7 @@ async function pair(host, port, q) {
 function disconnect() { st.session = ''; save(); showConnect('연결을 해제했어요'); }
 
 /* ---------- 열린 문서 탭 (멀티 패드처럼 여러 문서를 탭으로) ---------- */
-let openDocs = [], activeDoc = '';
+let openDocs = [], activeDoc = '', activeDocPc = false;
 const dtabs = $('#dtabs');
 function renderDocTabs() {
   dtabs.hidden = !openDocs.length;
@@ -116,7 +129,7 @@ function renderDocTabs() {
 }
 function trackDoc(f) {
   if (!openDocs.find(d => d.name === f.name)) { openDocs.push(f); if (openDocs.length > 8) openDocs.shift(); }
-  activeDoc = f.name; renderDocTabs();
+  activeDoc = f.name; activeDocPc = !f.local; renderDocTabs();
   const rec = JSON.parse(localStorage.getItem('recent') || '[]').filter(x => x.name !== f.name); rec.unshift({ name: f.name, where: f.where, size: f.size, modified: f.modified });
   localStorage.setItem('recent', JSON.stringify(rec.slice(0, 8)));
 }
@@ -184,7 +197,7 @@ async function calSync(auto) {
 
 function calUpcoming() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  return calLoad().filter(e => !e.Deleted && new Date(e.End || e.Start) >= today).sort((a, b) => a.Start < b.Start ? -1 : 1).slice(0, 5);
+  return calLoad().filter(e => !e.Deleted && new Date(e.End || e.Start) >= today).sort((a, b) => a.Start < b.Start ? -1 : 1).slice(0, 3);
 }
 const dayText = e => { const d = new Date(e.Start); return (d.getMonth() + 1) + '/' + d.getDate() + ' (' + '일월화수목금토'[d.getDay()] + ')' + (e.AllDay ? ' 종일' : ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())); };
 
@@ -232,7 +245,7 @@ function showHome(offline) {
     <h3 class="sec">내 문서 <span class="act" id="imp">⤓ 폰에서 가져오기</span></h3><div id="mydocs"></div>
     <h3 class="sec">다가오는 일정 <span class="act" id="cal-add">＋ 추가</span>${solo ? '' : '<span class="act" id="cal-sync">동기화</span>'}</h3><div id="calbox"></div>
     ${solo ? '' : `<h3 class="sec">PC 파일 ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span></h3><div id="pcfiles"></div>`}
-    <p class="hint">${solo ? '엑셀·워드·PPT·PDF·이미지·텍스트를 열어 보고, 엑셀·워드·PPT·텍스트는 고칠 수 있어요. 다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내도 열려요.' : '다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내면 폰에 저장하지 않고 바로 PC 로 복사돼요.'}</p>`;
+    <p class="hint">${solo ? '다른 앱에서 <b>공유 → Multi Pad 모바일</b> 로 보내도 열려요' : '다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내면 폰에 저장하지 않고 바로 PC 로 복사돼요.'}</p>`;
   localList($('#mydocs')).catch(lErr);
   calRows($('#calbox')); if ($('#cal-sync')) $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => calAdd(() => calRows($('#calbox')));
   $('#imp').onclick = localImport;
@@ -366,8 +379,10 @@ async function openFile(f) {
       if (r.status !== 200) throw new Error('열 수 없어요 (' + r.status + ')');
       editText(f, r.text);
     } else if (e === 'pdf') {
-      view.innerHTML = `<div class="card" style="margin:14px"><h2>${esc(f.name)}</h2><p>PDF 는 폰의 PDF 앱으로 열어요 (보기 전용).</p><button class="btn" id="op">PDF 열기</button><button class="btn g" id="sh">공유</button></div>`;
-      $('#op').onclick = () => external(f); $('#sh').onclick = () => shareFile(f);
+      if (f.size > 25 * 1048576) throw new Error('PDF 가 너무 커요 (최대 25MB)');
+      const r = await nat('download', base() + '/api/file?name=' + n, hdr(), f.name);
+      if (r.error || r.status !== 200) throw new Error(r.error || '받지 못했어요');
+      await pdfShow(f, r.path, () => shareFile(f));
     } else { await external(f); showFiles(); }
   } catch (err) { window.__toast(err.message); if (err.auth) showConnect(err.message); else showFiles(); }
 }
@@ -564,6 +579,7 @@ async function showSettings() {
   view.innerHTML = `
     <div class="card"><h2>PC 연결 (테더링)</h2><p>PC 의 Multi Pad 와 같은 와이파이·USB 테더링으로 연결해 PC 문서를 보고 고치고, 파일·일정을 주고받아요. <b>꺼 두면 앱은 폰 안에서만 동작하고 PC 와 통신하지 않아요.</b></p>
       <label class="sw"><input type="checkbox" id="slink" ${linkOn() ? 'checked' : ''}> PC 연결 사용</label>
+      ${linkOn() ? `<div class="kv"><span>허용 시간</span><select id="sdur">${LINK_OPTS.map(([l, m]) => `<option value="${m}" ${(+localStorage.getItem('pcdur') || 0) === m ? 'selected' : ''}>${l}</option>`).join('')}</select></div><p class="small">${linkUntil() ? ticksLeft() + ' 뒤 자동으로 꺼져요 (파일 주고받는 중이면 끝날 때까지 유지)' : '끄기 전까지 계속 켜져 있어요'}</p>` : ''}
       ${linkOn() ? `<label class="sw"><input type="checkbox" id="sbr" ${browseOn() ? 'checked' : ''}> PC 파일 탐색기 사용 <small>(PC 파일을 골라 가져오기 · PC 에서도 허용 필요)</small></label><div class="kv"><span>연결된 PC</span><b>${esc(st.session ? st.pc + ' (' + st.host + ')' : '연결 안 됨')}</b></div>
       ${st.session ? '<button class="btn g" id="sdc">연결 해제</button>' : '<button class="btn" id="sgo">테더링 탭에서 연결</button>'}
       ${st.session ? '<button class="btn g" id="scal">일정 지금 동기화</button>' : ''}` : ''}</div>
@@ -580,10 +596,11 @@ async function showSettings() {
       <div class="kv"><span>앱 버전</span><b>${esc(info.apk)}</b></div>
       <button class="btn g" id="supd">${updState === 'available' ? '새 화면 받기' : '업데이트 확인'}</button></div>`;
   $('#slink').onchange = async e => {
-    if (e.target.checked) { localStorage.setItem('pclink', '1'); syncAsked = false; window.__toast('PC 연결을 켰어요 (테더링 탭)'); }
+    if (e.target.checked) { localStorage.setItem('pclink', '1'); if (!localStorage.getItem('pcdur')) localStorage.setItem('pcdur', '60'); const m = +localStorage.getItem('pcdur'); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil'); syncAsked = false; window.__toast('PC 연결을 켰어요 (테더링 탭)'); }
     else { if (!await ask('PC 연결을 끌까요? 앱은 폰 안에서만 동작하고 PC 와 통신하지 않아요.', '끄기', true)) { e.target.checked = true; return; } localStorage.setItem('pclink', '0'); }
     applyConn(); renderTabs(); showFiles();
   };
+  if ($('#sdur')) $('#sdur').onchange = e => { const m = +e.target.value; localStorage.setItem('pcdur', String(m)); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil'); showSettings(); };
   if ($('#sbr')) $('#sbr').onchange = e => { localStorage.setItem('pcbrowse', e.target.checked ? '1' : '0'); window.__toast(e.target.checked ? 'PC 파일 탐색기를 켰어요 (PC 의 휴대폰 연결 창에서도 허용해야 해요)' : 'PC 파일 탐색기를 껐어요'); };
   if ($('#sdc')) $('#sdc').onclick = async () => { if (await ask('PC 와의 연결을 해제할까요?', '해제', true)) { st.session = ''; save(); showSettings(); } };
   if ($('#sgo')) $('#sgo').onclick = () => { tab = 'link'; showFiles(); };
