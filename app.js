@@ -308,10 +308,12 @@ function mdHtml(src) {
   const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/~~([^~]+)~~/g, '<s>$1</s>').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
   const endList = () => { if (list) { out += `</${list}>`; list = ''; } };
   const endTbl = () => { if (tbl.length) { const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => inl(c.trim())); out += '<table class="mdt">' + tbl.filter((_, i) => i !== 1).map((l, i) => '<tr>' + cells(l).map(c => i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>'; tbl = []; } };
-  for (const ln of lines) {
+  const SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+  for (let li = 0; li < lines.length; li++) {
+    const ln = lines[li];
     if (/^```/.test(ln)) { endList(); endTbl(); out += inCode ? '</pre>' : '<pre>'; inCode = !inCode; continue; }
     if (inCode) { out += esc(ln) + '\n'; continue; }
-    if (/^\s*\|/.test(ln)) { endList(); tbl.push(ln); continue; } else endTbl();
+    if (tbl.length ? ln.includes('|') && ln.trim() : ln.includes('|') && li + 1 < lines.length && SEP.test(lines[li + 1]) && lines[li + 1].includes('-')) { endList(); tbl.push(ln); continue; } else endTbl();
     let m;
     if ((m = /^(#{1,6})\s+(.*)$/.exec(ln))) { endList(); out += `<h${m[1].length}>${inl(m[2])}</h${m[1].length}>`; }
     else if ((m = /^\s*[-*+]\s+(.*)$/.exec(ln))) { if (list !== 'ul') { endList(); out += '<ul>'; list = 'ul'; } out += `<li>${inl(m[1])}</li>`; }
@@ -524,6 +526,7 @@ function editText(f, text, local) {
   ta.oninput = upd;
   $('#rv').onclick = () => { ta.value = orig; upd(); };
   if ($('#pv')) $('#pv').onclick = () => { const box = $('#mdv'); if (box) { box.remove(); ta.parentElement.style.display = 'flex'; $('#pv').textContent = '미리보기'; return; } const d = document.createElement('div'); d.id = 'mdv'; d.className = 'mdview'; d.innerHTML = mdHtml(ta.value); ta.parentElement.style.display = 'none'; ta.parentElement.after(d); $('#pv').textContent = '편집'; };
+  if ($('#pv') && ta.value.trim()) $('#pv').click();   // 마크다운은 열면 바로 보기 모양(렌더링)으로
   $('#cp').onclick = () => { ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { } ta.setSelectionRange(0, 0); window.__toast(ok ? '복사했어요' : '복사하지 못했어요'); };
   $('#sv').onclick = async () => {
     if (local) { try { await local.save(ta.value); orig = ta.value; upd(); window.__toast('저장했어요'); } catch (e) { window.__toast(e.message); } return; }

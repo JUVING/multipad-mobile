@@ -126,4 +126,5 @@ table.mdt{border-collapse:collapse;margin:.6em 0}table.mdt th,table.mdt td{borde
 .cal-g .d{min-height:62px;padding:2px;text-align:left;overflow:hidden}.cal-g .d .n{display:block;font-size:12px;text-align:right;padding-right:3px}
 .cal-g .ch{display:block;margin-top:2px;border-radius:3px;font-size:10px;line-height:14px;color:#fff;padding:0 3px;white-space:nowrap;overflow:hidden}.cal-g .ch.dn{opacity:.5;text-decoration:line-through}.cal-g .mr{display:block;font-size:10px;color:var(--mu);text-align:center}
 .cal-h button.tx{width:auto;padding:0 12px;font-size:13px}.cal-h{gap:6px}.cal-h b{flex:1;text-align:center}
-.bar4{width:5px;align-self:stretch;border-radius:3px;flex:none}
+.bar4{width:5px;align-self:stretch;border-radius:3px;flex:none}.bar{flex-wrap:wrap}.bar .btn{flex:1 1 28%;min-width:0}
+.mdview h1,.mdview h2,.mdview h3{margin:.6em 0 .3em}.mdview ul,.mdview ol{padding-left:22px}.mdview blockquote{margin:6px 0;padding:2px 10px;border-left:3px solid var(--ac);color:var(--mu)}.mdview table.mdt{border-collapse:collapse}.mdview .mdt td,.mdview .mdt th{border:1px solid var(--bd);padding:4px 8px}
