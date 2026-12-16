@@ -133,4 +133,4 @@ table.mdt{border-collapse:collapse;margin:.6em 0}table.mdt th,table.mdt td{borde
 .wk .dn{text-align:right;padding:2px 5px;font-size:12px;color:var(--tx);border-radius:6px;min-height:18px}.wk .dn small{color:var(--mu);font-size:10px;margin-left:3px}
 .wk .dn.o{opacity:.4}.wk .dn.t{color:var(--ac);font-weight:700}.wk .dn.s{background:#243b63}.wk .dn.sun{color:#ff8a8a}.wk .dn.sat{color:#8ab4ff}
 .bar5{font-size:11px;line-height:15px;height:15px;color:#fff;padding:0 4px;margin:1px 1px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;align-self:start}
-.bar5.cl{margin-left:0;border-top-left-radius:0;border-bottom-left-radius:0}.bar5.cr{margin-right:0;border-top-right-radius:0;border-bottom-right-radius:0}.bar5.dn2{opacity:.5;text-decoration:line-through}
+.bar5.cl{margin-left:0;border-top-left-radius:0;border-bottom-left-radius:0}.bar5.cr{margin-right:0;border-top-right-radius:0;border-bottom-right-radius:0}.bar5.dn2{opacity:.5;text-decoration:line-through}.file .kb{background:none;border:0;color:var(--mu);font-size:22px;padding:4px 10px;line-height:1;flex:none}

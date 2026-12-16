@@ -470,3 +470,33 @@ function calEdit(e) {
   };
   if (e) q('#cd').onclick = async () => { if (!await ask('"' + (e.Title || '일정') + '" 일정을 삭제할까요?' + (r ? ' (반복 일정 전체가 삭제돼요)' : '') + (linkOn() ? ' (동기화하면 PC 에서도 지워져요)' : ''), '삭제', true)) return; const l = calLoad(), x = l.find(z => z.Id === e.Id); if (x) { x.Deleted = true; x.Modified = nowTicks(); calSave(l); } done(); };
 }
+/* ---------- PC 공유 폴더 파일의 ⋮ 메뉴: 다운로드(내 문서로) / 삭제 ---------- */
+function fileMenu(f) {
+  closeSheet();
+  const s = document.createElement('div'); s.className = 'sheet';
+  s.innerHTML = `<div><h3>${esc(f.name)}</h3><button class="btn" id="m-dl">다운로드 (내 문서로)</button><button class="btn d" id="m-del">PC 에서 삭제</button><button class="btn g" id="m-x">닫기</button></div>`;
+  document.body.appendChild(s);
+  s.querySelector('#m-x').onclick = () => s.remove();
+  s.querySelector('#m-dl').onclick = async () => {
+    s.remove();
+    if (f.size > MAX_LOCAL) return window.__toast('너무 커요 (최대 40MB)');
+    try {
+      window.__toast('받는 중…');
+      const r = await nat('download', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
+      if (r.error || r.status !== 200) throw new Error(r.error || '받지 못했어요');
+      const res = await fetch('/docs/' + encodeURIComponent(r.path)); if (!res.ok) throw new Error('가져오지 못했어요');
+      const name = await uniqueName(safeName(f.name)); await LDB.put(name, await res.arrayBuffer());
+      window.__toast('내 문서에 저장했어요: ' + name);
+    } catch (e) { lErr(e); }
+  };
+  s.querySelector('#m-del').onclick = async () => {
+    s.remove();
+    if (!await ask('"' + f.name + '" 을(를) PC 에서 삭제할까요?\nPC 에서 허용해야 하고, 삭제된 파일은 .백업 폴더로 옮겨져요.', '삭제', true)) return;
+    try {
+      window.__toast('PC 에서 허용을 기다려요…');
+      const r = await api('/api/del?name=' + enc(f.name), 'POST', '');
+      if (r.status !== 200) throw new Error((JSON.parse(r.text || '{}').error) || '삭제하지 못했어요');
+      window.__toast('삭제했어요'); showFiles();
+    } catch (e) { lErr(e); }
+  };
+}

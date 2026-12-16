@@ -139,7 +139,7 @@ function trackDoc(f) {
 }
 const recentFiles = () => { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch (e) { return []; } };
 const typeLabel = n => ({ xlsx: '시트', xlsm: '시트', docx: '문서', pptx: '슬라이드', pdf: 'PDF', md: '마크다운', txt: '메모' }[ext(n)] || (T_IMG.includes(ext(n)) ? '이미지' : '파일'));
-const fileRow = f => { const d = document.createElement('div'); d.className = 'file'; d.innerHTML = `<div class="ico t-${esc(ext(f.name))}">${esc(ext(f.name).slice(0, 4).toUpperCase() || 'FILE')}</div><div class="nm"><b>${esc(f.name)}</b><small>${typeLabel(f.name)} · ${kb(f.size)} · ${esc(f.modified)}</small></div>`; d.onclick = () => openFile(f); return d; };
+const fileRow = f => { const d = document.createElement('div'); d.className = 'file'; d.innerHTML = `<div class="ico t-${esc(ext(f.name))}">${esc(ext(f.name).slice(0, 4).toUpperCase() || 'FILE')}</div><div class="nm"><b>${esc(f.name)}</b><small>${typeLabel(f.name)} · ${kb(f.size)} · ${esc(f.modified)}</small></div><button class="kb" aria-label="더 보기">⋮</button>`; d.onclick = ev => { if (ev.target.classList.contains('kb')) { ev.stopPropagation(); return fileMenu(f); } openFile(f); }; return d; };
 
 /* ---------- 홈 / 파일 ---------- */
 let files = [], scope = 'share', ftype = 'all', fquery = '';
