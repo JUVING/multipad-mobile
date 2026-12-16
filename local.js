@@ -385,22 +385,35 @@ const tagless = t => String(t || '').replace(/\s*#\S+/g, '').trim() || String(t 
 function showCalendar() {
   closeSheet(); tabs.hidden = true; $('#fab').hidden = true; view.className = ''; setHeader('일정', true); backFn = () => { tab = 'home'; showFiles(); };
   const y = calCur.getFullYear(), m = calCur.getMonth(), first = new Date(y, m, 1), start = new Date(y, m, 1 - first.getDay()), end = addD(start, 41), today = dkey(new Date()), sel = dkey(calSel), M = calMap(start, end);
-  let g = '<div class="w sun">일</div><div class="w">월</div><div class="w">화</div><div class="w">수</div><div class="w">목</div><div class="w">금</div><div class="w sat">토</div>';
-  for (let i = 0; i < 42; i++) {
-    const d = addD(start, i), k = dkey(d), a = M[k] || [];
-    g += `<div class="d${d.getMonth() !== m ? ' o' : ''}${k === today ? ' t' : ''}${k === sel ? ' s' : ''}${d.getDay() === 0 ? ' sun' : d.getDay() === 6 ? ' sat' : ''}" data-k="${k}"><span class="n">${d.getDate()}</span>${a.slice(0, 2).map(x => `<span class="ch${x.e.IsTodo && x.e.Done ? ' dn' : ''}" style="background:${evColor(x.e)}">${esc(tagless(x.e.Title)).slice(0, 5)}</span>`).join('')}${a.length > 2 ? `<span class="mr">+${a.length - 2}</span>` : ''}</div>`;
+  /* 기간 일정은 주마다 이어진 막대로 그린다 (칸을 넘어 이어짐) */
+  const occ = []; calLoad().forEach(e => { if (e.Deleted || !e.Start) return; const sp = evSpan(e); occStarts(e, start, end).forEach(s => occ.push({ e, a: s, b: addD(s, sp) })); });
+  occ.sort((p, q) => p.a - q.a || (q.b - q.a) - (p.b - p.a));
+  let wk = '';
+  for (let w = 0; w < 6; w++) {
+    const w0 = addD(start, w * 7), w1 = addD(w0, 6), segs = [];
+    occ.forEach(o => { if (o.b < w0 || o.a > w1) return; const c0 = Math.max(0, dayDiff(w0, o.a)), c1 = Math.min(6, dayDiff(w0, o.b)); segs.push({ o, c0, c1, l: o.a < w0, r: o.b > w1 }); });
+    const lanes = []; segs.forEach(sg => { let k = 0; while (lanes[k] && lanes[k].some(x => !(sg.c1 < x.c0 || sg.c0 > x.c1))) k++; (lanes[k] = lanes[k] || []).push(sg); sg.lane = k; });
+    const MAXL = 3, hid = Array(7).fill(0); segs.forEach(sg => { if (sg.lane >= MAXL) for (let c = sg.c0; c <= sg.c1; c++) hid[c]++; });
+    let h = '';
+    for (let c = 0; c < 7; c++) { const d = addD(w0, c), k = dkey(d); h += `<div class="dn${d.getMonth() !== m ? ' o' : ''}${k === today ? ' t' : ''}${k === sel ? ' s' : ''}${c === 0 ? ' sun' : c === 6 ? ' sat' : ''}" style="grid-column:${c + 1};grid-row:1" data-k="${k}">${d.getDate()}${hid[c] ? `<small>+${hid[c]}</small>` : ''}</div>`; }
+    segs.filter(sg => sg.lane < MAXL).forEach(sg => { const e = sg.o.e; h += `<div class="bar5${sg.l ? ' cl' : ''}${sg.r ? ' cr' : ''}${e.IsTodo && e.Done ? ' dn2' : ''}" style="grid-column:${sg.c0 + 1}/${sg.c1 + 2};grid-row:${sg.lane + 2};background:${evColor(e)}" data-id="${esc(e.Id)}">${esc(tagless(e.Title))}</div>`; });
+    wk += `<div class="wk" data-w="${w}" style="grid-template-rows:auto repeat(${MAXL},17px)">${h}</div>`;
   }
-  view.innerHTML = `<div class="cal-h"><button id="cp">‹</button><b id="ct0">${y}년 ${m + 1}월</b><button id="cn">›</button><button id="ctd" class="tx">오늘</button></div><div class="cal-g">${g}</div>
+  view.innerHTML = `<div class="cal-h"><button id="cp">‹</button><b id="ct0">${y}년 ${m + 1}월</b><button id="cn">›</button><button id="ctd" class="tx">오늘</button></div><div class="cal-g"><div class="wd"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>${wk}</div>
     <h3 class="sec">${calSel.getMonth() + 1}월 ${calSel.getDate()}일 (${'일월화수목금토'[calSel.getDay()]}) <span class="act" id="ca">＋ 일정 추가</span></h3><div id="cl"></div>`;
   $('#cp').onclick = () => { calCur = new Date(y, m - 1, 1); showCalendar(); }; $('#cn').onclick = () => { calCur = new Date(y, m + 1, 1); showCalendar(); };
   $('#ctd').onclick = () => { calCur = new Date(); calCur.setDate(1); calSel = new Date(); calSel.setHours(0, 0, 0, 0); showCalendar(); };
-  view.querySelectorAll('.d').forEach(b => b.onclick = () => { calSel = kdate(b.dataset.k); if (calSel.getMonth() !== m) calCur = new Date(calSel.getFullYear(), calSel.getMonth(), 1); showCalendar(); });
+  const byId = id => calLoad().find(x => x.Id === id);
+  view.querySelectorAll('.wk').forEach(el => el.onclick = ev => {
+    const bar = ev.target.closest('.bar5'); if (bar) { const e = byId(bar.dataset.id); if (e) { calSel = kdate(dkey(calSel)); calEdit(e); } return; }
+    const r = el.getBoundingClientRect(), c = Math.max(0, Math.min(6, Math.floor((ev.clientX - r.left) / (r.width / 7)))); calSel = addD(addD(start, +el.dataset.w * 7), c);
+    if (calSel.getMonth() !== m) calCur = new Date(calSel.getFullYear(), calSel.getMonth(), 1); showCalendar();
+  });
   $('#ca').onclick = () => calEdit(null);
   const box = $('#cl'), list = M[sel] || [];
   if (!list.length) box.innerHTML = '<p class="empty small">이 날은 일정이 없어요</p>';
-  list.forEach(({ e }) => { const d = document.createElement('div'); d.className = 'file'; d.innerHTML = `<div class="bar4" style="background:${evColor(e)}"></div><div class="nm"><b>${e.IsTodo ? (e.Done ? '☑ ' : '☐ ') : ''}${esc(e.Title || '(제목 없음)')}</b><small>${esc(evTime(e))}${e.Location ? ' · ' + esc(e.Location) : ''}${e.Recur && e.Recur.Kind && e.Recur.Kind !== 'None' ? ' · 반복' : ''}${e.Source === 'mobile' ? '' : ' · PC'}</small></div>`; d.onclick = () => calEdit(e); box.appendChild(d); });
+  list.forEach(({ e }) => { const d = document.createElement('div'); d.className = 'file'; d.innerHTML = `<div class="bar4" style="background:${evColor(e)}"></div><div class="nm"><b>${e.IsTodo ? (e.Done ? '☑ ' : '☐ ') : ''}${esc(e.Title || '(제목 없음)')}</b><small>${esc(e.Start.slice(5, 10).replace('-', '/'))}${(e.End || '').slice(0, 10) !== (e.Start || '').slice(0, 10) ? ' ~ ' + esc(e.End.slice(5, 10).replace('-', '/')) : ''} · ${esc(evTime(e))}${e.Location ? ' · ' + esc(e.Location) : ''}${e.Recur && e.Recur.Kind && e.Recur.Kind !== 'None' ? ' · 반복' : ''}${e.Source === 'mobile' ? '' : ' · PC'}</small></div>`; d.onclick = () => calEdit(e); box.appendChild(d); });
 }
-
 const ALARMS = [[0, '정시'], [5, '5분 전'], [10, '10분 전'], [15, '15분 전'], [30, '30분 전'], [60, '1시간 전'], [1440, '1일 전']];
 const REPS = [['', '반복 안 함'], ['Daily', '매일'], ['Weekly', '매주'], ['MonthlyDay', '매월 (같은 날짜)'], ['MonthlyNth', '매월 (N번째 요일)'], ['MonthEnd', '매월 말일'], ['Yearly', '매년']];
 
