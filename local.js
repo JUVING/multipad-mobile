@@ -306,3 +306,27 @@ async function browsePull(it) {
     window.__toast('가져왔어요: ' + name); localOpen(name);
   } catch (e) { lErr(e); }
 }
+/* ---------- 클립보드 공유 (누를 때만, PC 에서도 허용·확인) ---------- */
+const clipOn = () => linkOn() && localStorage.getItem('pcclip') === '1';
+async function clipFromPc() {
+  if (!st.session) return window.__toast('PC 와 연결한 뒤 쓸 수 있어요');
+  try {
+    window.__toast('PC 에서 허용을 기다려요…');
+    const r = await api('/api/clip'); const j = JSON.parse(r.text || '{}'); if (r.status !== 200) throw new Error(j.error || '가져오지 못했어요');
+    if (!j.text) return window.__toast('PC 클립보드가 비어 있어요');
+    const c = await nat('clipSet', j.text); if (c.error) throw new Error(c.error);
+    window.__toast('폰 클립보드에 넣었어요 (' + j.text.length + '자)');
+  } catch (e) { lErr(e); }
+}
+async function clipToPc() {
+  if (!st.session) return window.__toast('PC 와 연결한 뒤 쓸 수 있어요');
+  try {
+    const c = await nat('clipGet'); if (c.error) throw new Error(c.error);
+    if (!c.text) return window.__toast('폰 클립보드가 비어 있어요');
+    if (!await ask('폰 클립보드 글(' + c.text.length + '자)을 PC 로 보낼까요?', '보내기')) return;
+    window.__toast('PC 에서 허용을 기다려요…');
+    const r = await api('/api/clip', 'PUT', c.text, { 'Content-Type': 'text/plain; charset=utf-8' });
+    if (r.status !== 200) throw new Error((JSON.parse(r.text || '{}').error) || '보내지 못했어요');
+    window.__toast('PC 클립보드에 넣었어요');
+  } catch (e) { lErr(e); }
+}
