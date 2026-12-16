@@ -264,7 +264,7 @@ function showHome(offline) {
     </div>
     <h3 class="sec">내 문서 <span class="act" id="imp">⤓ 폰에서 가져오기</span></h3><div id="mydocs"></div>
     <h3 class="sec">다가오는 일정 <span class="act" id="cal-add">＋ 추가</span><span class="act" id="cal-open">▦ 달력</span>${solo ? '' : '<span class="act" id="cal-sync">동기화</span>'}</h3><div id="calbox"></div>
-    ${solo ? '' : `<h3 class="sec">PC 파일 ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span><span class="act" id="go-refresh" aria-label="새로고침">⟳</span></h3>${clipOn() ? '<div class="quick two"><button id="clip-get"><i>⎘</i>PC 클립보드 가져오기</button><button id="clip-put"><i>⎗</i>폰 클립보드 보내기</button></div>' : ''}<div id="pcfiles"></div>`}
+    ${solo ? '' : `<h3 class="sec">PC 파일 <span id="go-refresh" class="rf" aria-label="새로고침">⟳</span> ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span></h3>${clipOn() ? '<div class="quick two"><button id="clip-get"><i>⎘</i>PC 클립보드 가져오기</button><button id="clip-put"><i>⎗</i>폰 클립보드 보내기</button></div>' : ''}<div id="pcfiles"></div>`}
     <p class="hint">${solo ? '다른 앱에서 <b>공유 → Multi Pad 모바일</b> 로 보내도 열려요' : '다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내면 폰에 저장하지 않고 바로 PC 로 복사돼요.'}</p>`;
   localList($('#mydocs')).catch(lErr);
   calRows($('#calbox')); if ($('#cal-sync')) $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => { calSel = new Date(); calSel.setHours(0, 0, 0, 0); calEdit(null); }; $('#cal-open').onclick = () => { calCur = new Date(); calCur.setDate(1); calSel = new Date(); calSel.setHours(0, 0, 0, 0); showCalendar(); };
