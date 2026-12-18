@@ -497,6 +497,7 @@ function fileMenu(f) {
       window.__toast('받는 중…');
       const r = await nat('download', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
       if (r.error || r.status !== 200) throw new Error(r.error || '받지 못했어요');
+      if (typeof Native.exportDownload !== 'function') { window.__toast('이 앱 버전은 바로 저장을 지원하지 않아요. 공유 창에서 저장할 곳을 골라 주세요 (앱을 새 버전으로 설치하면 바로 저장돼요)'); return Native.shareFile(r.path, mimeOfLocal(f.name)); }
       const x = await nat('exportDownload', r.path, f.name); if (x.error) throw new Error(x.error);
       window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
     } catch (e) { lErr(e); }
