@@ -479,68 +479,50 @@ function calEdit(e) {
   };
   if (e) q('#cd').onclick = async () => { if (!await ask('"' + (e.Title || '일정') + '" 일정을 삭제할까요?' + (r ? ' (반복 일정 전체가 삭제돼요)' : '') + (linkOn() ? ' (동기화하면 PC 에서도 지워져요)' : ''), '삭제', true)) return; const l = calLoad(), x = l.find(z => z.Id === e.Id); if (x) { x.Deleted = true; x.Modified = nowTicks(); calSave(l); } done(); };
 }
-/* ---------- 내 문서의 ⋮ 메뉴: 다운로드 폴더로 저장 / 공유 / 삭제 ---------- */
-function localMenu(f, box) {
+/* ---------- ⋮ 메뉴 (두 가지만): 경로 위치로 이동 / 삭제 ---------- */
+// 'PC 파일'을 폰의 다운로드 폴더(Download/MultiPad)로 받고 그 폴더를 연다 — 형식·크기 제한 없음
+async function toDownloads(f, openAfter) {
+  try {
+    window.__toast('받는 중… (큰 파일은 시간이 걸려요)');
+    if (typeof Native.downloadToDownloads === 'function') {
+      const d = await nat('downloadToDownloads', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
+      if (d.error || d.status !== 200) throw new Error(d.error || '받지 못했어요');
+    } else {
+      if (f.size > MAX_LOCAL_F()) return window.__toast('너무 커요 (앱을 새 버전으로 설치하면 큰 파일도 받을 수 있어요)');
+      const r = await nat('download', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
+      if (r.error || r.status !== 200) throw new Error(r.error || '받지 못했어요');
+      if (typeof Native.exportDownload !== 'function') { window.__toast('앱을 새 버전으로 설치하면 다운로드 폴더에 바로 저장돼요. 지금은 공유 창에서 저장 위치를 골라 주세요'); return Native.shareFile(r.path, mimeOfLocal(f.name)); }
+      const x = await nat('exportDownload', r.path, f.name); if (x.error) throw new Error(x.error);
+    }
+    window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
+    if (openAfter !== false && typeof Native.openDownloads === 'function') setTimeout(() => Native.openDownloads(), 600);
+  } catch (e) { lErr(e); }
+}
+function menuSheet(title, mvLabel, onMove, onDel) {
   closeSheet();
   const s = document.createElement('div'); s.className = 'sheet';
-  s.innerHTML = `<div><h3>${esc(f.name)}</h3><button class="btn" id="l-mv">폰 다운로드 폴더로 저장</button><button class="btn g" id="l-sh">다른 앱으로 공유</button><button class="btn d" id="l-del">삭제</button><button class="btn g" id="l-x">닫기</button></div>`;
+  s.innerHTML = `<div><h3>${esc(title)}</h3><button class="btn" id="mv">${mvLabel}</button><button class="btn d" id="dl">삭제</button></div>`;
   document.body.appendChild(s);
   s.onclick = e => { if (e.target === s) s.remove(); };
-  s.querySelector('#l-x').onclick = () => s.remove();
-  s.querySelector('#l-sh').onclick = () => { s.remove(); localShare(f.name); };
-  s.querySelector('#l-mv').onclick = async () => {
-    s.remove();
+  s.querySelector('#mv').onclick = () => { s.remove(); onMove(); };
+  s.querySelector('#dl').onclick = () => { s.remove(); onDel(); };
+}
+function localMenu(f, box) {
+  menuSheet(f.name, '경로 위치로 이동', async () => {
     try {
       const rec = await LDB.get(f.name); window.__toast('저장 중…');
       const r = await saveLocal(f.name, rec.data); if (r.error) throw new Error(r.error);
       if (typeof Native.exportDownload !== 'function') return Native.shareFile(r.path, mimeOfLocal(f.name));
       const x = await nat('exportDownload', r.path, f.name); if (x.error) throw new Error(x.error);
       window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
+      if (typeof Native.openDownloads === 'function') setTimeout(() => Native.openDownloads(), 600);
     } catch (e) { lErr(e); }
-  };
-  s.querySelector('#l-del').onclick = async () => {
-    s.remove();
+  }, async () => {
     if (await ask('"' + f.name + '" 문서를 삭제할까요? (되돌릴 수 없어요)', '삭제', true)) { await LDB.del(f.name); localList(box); }
-  };
+  });
 }
-/* ---------- PC 공유 폴더 파일의 ⋮ 메뉴: 다운로드(내 문서로) / 삭제 ---------- */
 function fileMenu(f) {
-  closeSheet();
-  const s = document.createElement('div'); s.className = 'sheet';
-  s.innerHTML = `<div><h3>${esc(f.name)}</h3><button class="btn" id="m-dl">다운로드 (앱의 내 문서로)</button><button class="btn" id="m-sv">폰 다운로드 폴더에 저장</button><button class="btn d" id="m-del">PC 에서 삭제</button><button class="btn g" id="m-x">닫기</button></div>`;
-  document.body.appendChild(s);
-  s.querySelector('#m-x').onclick = () => s.remove();
-  s.querySelector('#m-dl').onclick = async () => {
-    s.remove();
-    if (f.size > MAX_LOCAL_F()) return window.__toast('너무 커요 (설정에서 최대 크기를 늘릴 수 있어요: 지금 ' + maxMb() + 'MB)');
-    try {
-      window.__toast('받는 중…');
-      const r = await nat('download', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
-      if (r.error || r.status !== 200) throw new Error(r.error || '받지 못했어요');
-      const res = await fetch('/docs/' + encodeURIComponent(r.path)); if (!res.ok) throw new Error('가져오지 못했어요');
-      const name = await uniqueName(safeName(f.name)); await LDB.put(name, await res.arrayBuffer());
-      window.__toast('앱 안 내 문서에 저장했어요 (문서 탭 → 내 문서): ' + name);
-    } catch (e) { lErr(e); }
-  };
-  s.querySelector('#m-sv').onclick = async () => {
-    s.remove();
-    try {
-      window.__toast('받는 중… (큰 파일은 시간이 걸려요)');
-      if (typeof Native.downloadToDownloads === 'function') {   // 크기 제한 없이 바로 다운로드 폴더로 (onnx 같은 큰 파일도 가능)
-        const d = await nat('downloadToDownloads', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
-        if (d.error || d.status !== 200) throw new Error(d.error || '받지 못했어요');
-        return window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
-      }
-      if (f.size > MAX_LOCAL_F()) return window.__toast('너무 커요 (앱을 새 버전으로 설치하면 큰 파일도 받을 수 있어요)');
-      const r = await nat('download', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
-      if (r.error || r.status !== 200) throw new Error(r.error || '받지 못했어요');
-      if (typeof Native.exportDownload !== 'function') { window.__toast('이 앱 버전은 바로 저장을 지원하지 않아요. 공유 창에서 저장할 곳을 골라 주세요 (앱을 새 버전으로 설치하면 바로 저장돼요)'); return Native.shareFile(r.path, mimeOfLocal(f.name)); }
-      const x = await nat('exportDownload', r.path, f.name); if (x.error) throw new Error(x.error);
-      window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
-    } catch (e) { lErr(e); }
-  };
-  s.querySelector('#m-del').onclick = async () => {
-    s.remove();
+  menuSheet(f.name, '경로 위치로 이동', () => toDownloads(f, true), async () => {
     if (!await ask('"' + f.name + '" 을(를) PC 에서 삭제할까요?\nPC 에서 허용해야 하고, 삭제된 파일은 .백업 폴더로 옮겨져요.', '삭제', true)) return;
     try {
       window.__toast('PC 에서 허용을 기다려요…');
@@ -548,5 +530,5 @@ function fileMenu(f) {
       if (r.status !== 200) throw new Error((JSON.parse(r.text || '{}').error) || '삭제하지 못했어요');
       window.__toast('삭제했어요'); showFiles();
     } catch (e) { lErr(e); }
-  };
+  });
 }
