@@ -76,8 +76,8 @@ async function localList(box) {
   const LIM = 4, all = box.dataset.all === '1', shown = all ? l : l.slice(0, LIM);
   shown.forEach(f => {
     const d = document.createElement('div'); d.className = 'file';
-    d.innerHTML = `<div class="ico t-${esc(ext(f.name))}">${esc(ext(f.name).slice(0, 4).toUpperCase() || 'FILE')}</div><div class="nm"><b>${esc(f.name)}</b><small>${typeLabel(f.name)} · ${kb(f.size)} · ${esc(new Date(f.mod).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small></div><button class="x" aria-label="삭제">×</button>`;
-    d.onclick = async ev => { if (ev.target.classList.contains('x')) { if (await ask('"' + f.name + '" 문서를 삭제할까요? (되돌릴 수 없어요)', '삭제', true)) { await LDB.del(f.name); localList(box); } return; } localOpen(f.name); };
+    d.innerHTML = `<div class="ico t-${esc(ext(f.name))}">${esc(ext(f.name).slice(0, 4).toUpperCase() || 'FILE')}</div><div class="nm"><b>${esc(f.name)}</b><small>${typeLabel(f.name)} · ${kb(f.size)} · ${esc(new Date(f.mod).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small></div><button class="x" aria-label="더 보기">⋮</button>`;
+    d.onclick = ev => { if (ev.target.classList.contains('x')) { ev.stopPropagation(); return localMenu(f, box); } localOpen(f.name); };
     box.appendChild(d);
   });
   if (l.length > LIM) { const m = document.createElement('a'); m.className = 'more'; m.textContent = all ? '접기' : '전체 ' + l.length + '개 보기'; m.onclick = () => { box.dataset.all = all ? '0' : '1'; localList(box); }; box.appendChild(m); }
@@ -470,6 +470,30 @@ function calEdit(e) {
     if (!e) l.push(x); calSave(l); window.__toast(linkOn() ? '저장했어요 · 동기화하면 PC 에 반영돼요' : '저장했어요'); done();
   };
   if (e) q('#cd').onclick = async () => { if (!await ask('"' + (e.Title || '일정') + '" 일정을 삭제할까요?' + (r ? ' (반복 일정 전체가 삭제돼요)' : '') + (linkOn() ? ' (동기화하면 PC 에서도 지워져요)' : ''), '삭제', true)) return; const l = calLoad(), x = l.find(z => z.Id === e.Id); if (x) { x.Deleted = true; x.Modified = nowTicks(); calSave(l); } done(); };
+}
+/* ---------- 내 문서의 ⋮ 메뉴: 다운로드 폴더로 저장 / 공유 / 삭제 ---------- */
+function localMenu(f, box) {
+  closeSheet();
+  const s = document.createElement('div'); s.className = 'sheet';
+  s.innerHTML = `<div><h3>${esc(f.name)}</h3><button class="btn" id="l-mv">폰 다운로드 폴더로 저장</button><button class="btn g" id="l-sh">다른 앱으로 공유</button><button class="btn d" id="l-del">삭제</button><button class="btn g" id="l-x">닫기</button></div>`;
+  document.body.appendChild(s);
+  s.onclick = e => { if (e.target === s) s.remove(); };
+  s.querySelector('#l-x').onclick = () => s.remove();
+  s.querySelector('#l-sh').onclick = () => { s.remove(); localShare(f.name); };
+  s.querySelector('#l-mv').onclick = async () => {
+    s.remove();
+    try {
+      const rec = await LDB.get(f.name); window.__toast('저장 중…');
+      const r = await nat('saveBytes', f.name, b64of(rec.data)); if (r.error) throw new Error(r.error);
+      if (typeof Native.exportDownload !== 'function') return Native.shareFile(r.path, mimeOfLocal(f.name));
+      const x = await nat('exportDownload', r.path, f.name); if (x.error) throw new Error(x.error);
+      window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
+    } catch (e) { lErr(e); }
+  };
+  s.querySelector('#l-del').onclick = async () => {
+    s.remove();
+    if (await ask('"' + f.name + '" 문서를 삭제할까요? (되돌릴 수 없어요)', '삭제', true)) { await LDB.del(f.name); localList(box); }
+  };
 }
 /* ---------- PC 공유 폴더 파일의 ⋮ 메뉴: 다운로드(내 문서로) / 삭제 ---------- */
 function fileMenu(f) {
