@@ -28,6 +28,14 @@ const lErr = e => window.__toast(e && e.message ? e.message : String(e));
 const toBuf = s => new TextEncoder().encode(s).buffer;
 const fromBuf = b => new TextDecoder('utf-8').decode(b);
 const b64of = ab => { const u = new Uint8Array(ab); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+/* 큰 파일도 폰 메모리가 모자라지 않게 3MB 씩 나눠 앱 임시 폴더에 쓴다 */
+async function saveLocal(name, data) {
+  const u8 = new Uint8Array(data), CH = 3 * 1048576;
+  if (typeof Native.saveChunk !== 'function') return nat('saveBytes', name, b64of(data));
+  let r = null;
+  for (let o = 0; o === 0 || o < u8.length; o += CH) { r = await nat('saveChunk', name, b64of(u8.slice(o, o + CH)), o === 0); if (r.error) return r; }
+  return r;
+}
 const maxMb = () => { const v = +localStorage.getItem('maxmb'); return [40, 100, 200].includes(v) ? v : 40; };
 const MAX_LOCAL_F = () => maxMb() * 1048576;
 
@@ -109,7 +117,7 @@ const mimeOfLocal = n => MIME[ext(n)] || 'application/octet-stream';
 async function localShare(name) {
   try {
     const rec = await LDB.get(name); window.__toast('준비 중…');
-    const r = await nat('saveBytes', name, b64of(rec.data)); if (r.error) throw new Error(r.error);
+    const r = await saveLocal(name, rec.data); if (r.error) throw new Error(r.error);
     Native.shareFile(r.path, mimeOfLocal(name));
   } catch (e) { lErr(e); }
 }
@@ -117,7 +125,7 @@ async function localToPc(name) {
   if (!linkOn() || !st.session) return window.__toast('설정에서 PC 연결을 켜고 PC 와 연결한 뒤 보낼 수 있어요');
   try {
     const rec = await LDB.get(name); window.__toast('PC 로 보내는 중…');
-    const s = await nat('saveBytes', name, b64of(rec.data)); if (s.error) throw new Error(s.error);
+    const s = await saveLocal(name, rec.data); if (s.error) throw new Error(s.error);
     const r = await nat('uploadSaved', base() + '/api/upload?name=' + encodeURIComponent(name), hdr(), s.path);
     if (r.error) throw new Error(r.error); if (r.status !== 200) throw new Error((JSON.parse(r.text || '{}').error) || 'PC 가 받지 못했어요');
     window.__toast('PC 의 받은 파일로 보냈어요');
@@ -250,7 +258,7 @@ async function xlAdapter(f, rec) {
 async function pdfView(f, rec) {
   if (rec.size > 25 * 1048576) throw new Error('PDF 가 너무 커요 (최대 25MB)');
   window.__toast('PDF 여는 중…');
-  const s = await nat('saveBytes', f.name, b64of(rec.data)); if (s.error) throw new Error(s.error);
+  const s = await saveLocal(f.name, rec.data); if (s.error) throw new Error(s.error);
   return pdfShow(f, s.path, () => localShare(f.name));
 }
 async function pdfShow(f, path, share) {
@@ -484,7 +492,7 @@ function localMenu(f, box) {
     s.remove();
     try {
       const rec = await LDB.get(f.name); window.__toast('저장 중…');
-      const r = await nat('saveBytes', f.name, b64of(rec.data)); if (r.error) throw new Error(r.error);
+      const r = await saveLocal(f.name, rec.data); if (r.error) throw new Error(r.error);
       if (typeof Native.exportDownload !== 'function') return Native.shareFile(r.path, mimeOfLocal(f.name));
       const x = await nat('exportDownload', r.path, f.name); if (x.error) throw new Error(x.error);
       window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
