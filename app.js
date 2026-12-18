@@ -461,11 +461,11 @@ async function showXlsx(f, ad) {
     $('#sheets').querySelectorAll('button').forEach(b => b.onclick = () => { si = +b.dataset.i; paint(); });
   };
   view.innerHTML = `<div id="grid" class="grid"></div><div id="sheets" class="sheets"></div><div class="bar"><button class="btn g" id="zo">축소</button><button class="btn g" id="zi">확대</button><button class="btn g" id="sh">공유</button></div>`;
-  $('#zo').onclick = () => { z = Math.max(.5, z - .2); paint(); }; $('#zi').onclick = () => { z = Math.min(2.5, z + .2); paint(); };
+  $('#zo').onclick = () => { z = Math.max(.15, z * .8); paint(); }; $('#zi').onclick = () => { z = Math.min(4, z * 1.25); paint(); };
   { const g = $('#grid'); let d0 = 0, z0 = 1; const dist = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     g.style.touchAction = 'pan-x pan-y';
     g.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = dist(e); z0 = z; } }, { passive: true });
-    g.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { z = Math.min(2.5, Math.max(.5, z0 * dist(e) / d0)); if (g.firstChild) g.firstChild.style.zoom = z; } }, { passive: true });
+    g.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { z = Math.min(4, Math.max(.15, z0 * dist(e) / d0)); if (g.firstChild) g.firstChild.style.zoom = z; } }, { passive: true });
     g.addEventListener('touchend', e => { if (e.touches.length < 2) d0 = 0; }, { passive: true }); }
   $('#sh').onclick = () => ad.share();
   $('#grid').onclick = ev => {
