@@ -28,7 +28,8 @@ const lErr = e => window.__toast(e && e.message ? e.message : String(e));
 const toBuf = s => new TextEncoder().encode(s).buffer;
 const fromBuf = b => new TextDecoder('utf-8').decode(b);
 const b64of = ab => { const u = new Uint8Array(ab); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-const MAX_LOCAL = 40 * 1048576;
+const maxMb = () => { const v = +localStorage.getItem('maxmb'); return [40, 100, 200].includes(v) ? v : 40; };
+const MAX_LOCAL_F = () => maxMb() * 1048576;
 
 async function uniqueName(name) {
   const have = new Set((await LDB.list()).map(x => x.name)); if (!have.has(name)) return name;
@@ -60,7 +61,7 @@ async function localCreate(kind) {
 async function localImport() {
   const r = await nat('pickLocalFile'); if (r.cancel) return; if (r.error) return lErr(r.error);
   try {
-    if (r.size > MAX_LOCAL) throw new Error('파일이 너무 커요 (최대 40MB)');
+    if (r.size > MAX_LOCAL_F()) throw new Error('파일이 너무 커요 (설정에서 최대 크기를 늘릴 수 있어요: 지금 ' + maxMb() + 'MB)');
     const res = await fetch('/docs/' + encodeURIComponent(r.path)); if (!res.ok) throw new Error('가져오지 못했어요');
     const name = await uniqueName(safeName(r.name)); await LDB.put(name, await res.arrayBuffer());
     window.__toast('가져왔어요: ' + name); if (typeof showHome === 'function' && tab === 'home') showFiles(); else localOpen(name);
@@ -295,7 +296,7 @@ async function showBrowse(path) {
   if (l.length > LIM) { const m = document.createElement('a'); m.className = 'more'; m.textContent = all ? '접기' : '전체 ' + l.length + '개 보기'; m.onclick = () => { box.dataset.all = all ? '0' : '1'; localList(box); }; box.appendChild(m); }
 }
 async function browsePull(it) {
-  if (it.size > MAX_LOCAL) return window.__toast('너무 커요 (최대 40MB)');
+  if (it.size > MAX_LOCAL_F()) return window.__toast('너무 커요 (설정에서 최대 크기를 늘릴 수 있어요: 지금 ' + maxMb() + 'MB)');
   if (!await ask('"' + it.name + '" (' + kb(it.size) + ') 을(를) 폰의 내 문서로 가져올까요?', '가져오기')) return;
   try {
     window.__toast('가져오는 중…');
@@ -479,7 +480,7 @@ function fileMenu(f) {
   s.querySelector('#m-x').onclick = () => s.remove();
   s.querySelector('#m-dl').onclick = async () => {
     s.remove();
-    if (f.size > MAX_LOCAL) return window.__toast('너무 커요 (최대 40MB)');
+    if (f.size > MAX_LOCAL_F()) return window.__toast('너무 커요 (설정에서 최대 크기를 늘릴 수 있어요: 지금 ' + maxMb() + 'MB)');
     try {
       window.__toast('받는 중…');
       const r = await nat('download', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);

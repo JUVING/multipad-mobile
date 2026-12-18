@@ -290,7 +290,7 @@ window.__incoming = async () => {
   let a = []; try { a = JSON.parse(Native.takeIncoming() || '[]'); } catch (e) { }
   let n = 0, last = '';
   for (const x of a) {
-    try { const res = await fetch('/docs/' + encodeURIComponent(x.path)); if (!res.ok) continue; const buf = await res.arrayBuffer(); if (buf.byteLength > MAX_LOCAL) { window.__toast('너무 커서 건너뛰었어요: ' + x.name); continue; } last = await uniqueName(safeName(x.name)); await LDB.put(last, buf); n++; } catch (e) { }
+    try { const res = await fetch('/docs/' + encodeURIComponent(x.path)); if (!res.ok) continue; const buf = await res.arrayBuffer(); if (buf.byteLength > MAX_LOCAL_F()) { window.__toast('너무 커서 건너뛰었어요: ' + x.name); continue; } last = await uniqueName(safeName(x.name)); await LDB.put(last, buf); n++; } catch (e) { }
   }
   if (!n) return;
   window.__toast(n === 1 ? '열었어요: ' + last : n + '개를 내 문서로 가져왔어요');
@@ -629,6 +629,7 @@ async function showSettings() {
       ${st.session ? '<div class="srow"><span>일정 동기화<small>PC 캘린더와 지금 맞추기</small></span><button class="btn g" id="scal">동기화</button></div>' : ''}` : ''}</div>
     <div class="sg"><h4>내 문서</h4>
       <div class="srow"><span>저장된 문서<small>이 폰의 앱 안에만 저장돼요</small></span><b>${u.n}개 · ${kb(u.size)}</b></div>
+      <div class="srow"><span>받을 수 있는 최대 크기<small>PC 파일을 내 문서로 받을 때 · 크면 폰이 느려질 수 있어요</small></span><select id="smax">${[40, 100, 200].map(m => `<option value="${m}" ${maxMb() === m ? 'selected' : ''}>${m}MB</option>`).join('')}</select></div>
       <div class="srow"><span>모두 삭제<small>되돌릴 수 없어요</small></span><button class="btn d" id="swipe">삭제</button></div></div>
     <div class="sg"><h4>화면</h4>
       <div class="srow"><span>글자 크기</span><div class="seg inl" id="sfs"><button data-v="s" class="${fs === 's' ? 'on' : ''}">작게</button><button data-v="m" class="${fs === 'm' ? 'on' : ''}">보통</button><button data-v="l" class="${fs === 'l' ? 'on' : ''}">크게</button></div></div></div>
@@ -649,6 +650,7 @@ async function showSettings() {
   if ($('#sdc')) $('#sdc').onclick = async () => { if (await ask('PC 와의 연결을 해제할까요?', '해제', true)) { st.session = ''; save(); showSettings(); } };
   if ($('#sgo')) $('#sgo').onclick = goConnect;
   if ($('#scal')) $('#scal').onclick = () => calSync(false);
+  $('#smax').onchange = e => { localStorage.setItem('maxmb', e.target.value); window.__toast('최대 ' + e.target.value + 'MB 로 바꿨어요'); };
   $('#swipe').onclick = async () => { if (!u.n) return window.__toast('삭제할 문서가 없어요'); if (await ask('내 문서 ' + u.n + '개를 모두 삭제할까요? 되돌릴 수 없어요.', '모두 삭제', true)) { await LDB.clear(); window.__toast('삭제했어요'); showSettings(); } };
   $('#sfs').querySelectorAll('button').forEach(b => b.onclick = () => { localStorage.setItem('fs', b.dataset.v); applyFs(); showSettings(); });
   $('#supd').onclick = async () => {
