@@ -697,5 +697,5 @@ applyConn(); renderTabs();
 (async function start() {
   showFiles();   // PC 연결이 없어도 홈(내 문서·일정)은 쓸 수 있다
   if (window.Native) setTimeout(() => window.__incoming(), 300);
-  if (window.Native) { Native.bootOk(); nat('updateCheck').then(r => { updState = r.state; if (r.state === 'available') window.__toast('새 화면이 있어요 (설정 탭 → 새 화면 받기)'); }); }
+  if (window.Native) { Native.bootOk(); nat('updateCheck').then(async r => { updState = r.state; if (r.state !== 'available') return; window.__toast('새 화면을 받는 중…'); const a = await nat('updateApply'); if (a.state === 'applied') { window.__toast('업데이트했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 600); } else window.__toast(a.error || '업데이트하지 못했어요 (설정에서 다시 시도)'); }); }
 })();
