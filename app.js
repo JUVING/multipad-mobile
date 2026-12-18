@@ -9,7 +9,7 @@ const T_IMG = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
 /* ---------- 폰 기능 호출 (Promise) ---------- */
 let seq = 0; const pend = {};
 window.__cb = (id, s) => { const f = pend[id]; if (f) { delete pend[id]; f(JSON.parse(s)); } };
-const XF = ['download', 'http', 'uploadPicked', 'uploadSaved'];
+const XF = ['download', 'downloadToDownloads', 'http', 'uploadPicked', 'uploadSaved'];
 const nat = (fn, ...a) => new Promise(r0 => { const id = ++seq; let r = r0; if (XF.includes(fn)) { xferBusy++; r = v => { xferBusy--; r0(v); }; } pend[id] = r; try { Native[fn](id, ...a); } catch (e) { delete pend[id]; r({ error: String(e) }); } });
 const info = JSON.parse(window.Native ? Native.info() : '{"ui":0,"source":"-","apk":"-","model":"폰"}');
 

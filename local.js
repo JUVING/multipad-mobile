@@ -524,9 +524,14 @@ function fileMenu(f) {
   };
   s.querySelector('#m-sv').onclick = async () => {
     s.remove();
-    if (f.size > MAX_LOCAL_F()) return window.__toast('너무 커요 (설정에서 최대 크기를 늘릴 수 있어요: 지금 ' + maxMb() + 'MB)');
     try {
-      window.__toast('받는 중…');
+      window.__toast('받는 중… (큰 파일은 시간이 걸려요)');
+      if (typeof Native.downloadToDownloads === 'function') {   // 크기 제한 없이 바로 다운로드 폴더로 (onnx 같은 큰 파일도 가능)
+        const d = await nat('downloadToDownloads', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
+        if (d.error || d.status !== 200) throw new Error(d.error || '받지 못했어요');
+        return window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
+      }
+      if (f.size > MAX_LOCAL_F()) return window.__toast('너무 커요 (앱을 새 버전으로 설치하면 큰 파일도 받을 수 있어요)');
       const r = await nat('download', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
       if (r.error || r.status !== 200) throw new Error(r.error || '받지 못했어요');
       if (typeof Native.exportDownload !== 'function') { window.__toast('이 앱 버전은 바로 저장을 지원하지 않아요. 공유 창에서 저장할 곳을 골라 주세요 (앱을 새 버전으로 설치하면 바로 저장돼요)'); return Native.shareFile(r.path, mimeOfLocal(f.name)); }
