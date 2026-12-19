@@ -275,12 +275,12 @@ async function resumePc() {
   window.__toast('PC 에 다시 연결을 요청했어요 (PC 에 허용 창이 떠요)…');
   const r = await nat('http', 'GET', `https://${st.host}:${st.port}/api/resume?dk=${devKey()}&name=${encodeURIComponent(info.model)}`, '{}', '');
   let j = {}; try { j = JSON.parse(r.text || '{}'); } catch (e) { }
-  if (r.error || r.status !== 200 || !j.session) { showConnect(r.error ? 'PC 가 꺼졌거나 다시 시작됐어요. QR 이나 번호로 연결해 주세요' : (j.error || '다시 연결하지 못했어요. 번호로 연결해 주세요')); return false; }
+  if (r.error || r.status !== 200 || !j.session) { showConnect(r.error ? 'PC 에 닿지 않아요. PC 의 Multi Pad → 휴대폰 연결 창을 열어 두고(공유 켜기), 같은 와이파이인지 확인해 주세요. PC 를 다시 켰다면 QR 이나 번호로 연결해 주세요' : (j.error || '다시 연결하지 못했어요. 번호로 연결해 주세요')); return false; }
   Object.assign(st, { session: j.session, pc: j.pc || st.pc }); save();
   window.__toast(st.pc + ' 에 다시 연결됐어요'); syncAsked = false; enableLink(); tab = 'home'; showFiles(); return true;
 }
 async function goConnect() {
-  if (st.host && st.pc && !st.session) { if (!await ask('이전에 연결한 PC 가 있어요.\n' + st.pc + ' (' + st.host + ')\n다시 연결할까요?\n(PC 에서 허용만 누르면 돼요)', '연결')) return; enableLink(); return resumePc(); }
+  if (st.host && st.pc) { if (!await ask('이전에 연결한 PC 가 있어요.\n' + st.pc + ' (' + st.host + ')\n다시 연결할까요?\n(PC 에서 허용만 누르면 돼요)', '연결')) return; enableLink(); return resumePc(); }
   if (!linkOn()) enableLink();
   tab = 'link'; showFiles();
 }
