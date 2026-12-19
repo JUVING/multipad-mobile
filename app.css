@@ -122,6 +122,15 @@ table.mdt{border-collapse:collapse;margin:.6em 0}table.mdt th,table.mdt td{borde
 .sheet input[type=date],.sheet input[type=time],.sheet input[type=number],.sheet select,.sheet textarea{width:100%;box-sizing:border-box}
 .sheet input[type=date],.sheet input[type=time],.sheet select{background:var(--ctl);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:10px;font:inherit;color-scheme:dark}
 input[type=checkbox]{accent-color:#2b8cff}
+/* 긴 일정 입력창: 확인/취소 줄을 아래에 고정해서 스크롤하지 않아도 저장할 수 있게 */
+.sheet.tall .row{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));background:var(--panel);padding:8px 0;z-index:2;border-top:1px solid var(--bd)}
+/* 가로 화면: 위·아래 막대를 얇게 해서 본문 공간 확보 */
+@media (orientation:landscape) and (max-height:560px){
+  #top{min-height:40px;padding:4px 10px}
+  #tabs button{padding:5px 4px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px}
+  #tabs button i{display:inline;margin:0;font-size:16px}
+  #view{padding:8px 14px}
+}
 .two{display:grid;grid-template-columns:1.4fr 1fr;gap:6px;margin-bottom:4px}
 .ck{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 2px}.ck label{margin:0;color:var(--tx);font-size:14px}
 .chips2{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.chips2 button{background:var(--ctl);border:1px solid var(--bd);color:var(--tx);border-radius:16px;padding:6px 12px;font-size:13px}.chips2 button.on{background:var(--ac);border-color:var(--ac);color:#fff}

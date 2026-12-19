@@ -481,8 +481,26 @@ function calEdit(e) {
 }
 /* ---------- ⋮ 메뉴 (두 가지만): 경로 위치로 이동 / 삭제 ---------- */
 // 'PC 파일'을 폰의 다운로드 폴더(Download/MultiPad)로 받고 그 폴더를 연다 — 형식·크기 제한 없음
+function choose3(msg, a, b) {
+  return new Promise(res => {
+    const s = document.createElement('div'); s.className = 'sheet';
+    s.innerHTML = '<div><h3>' + esc(msg) + '</h3><button class="btn" id="c1">' + esc(a) + '</button><button class="btn g" id="c2">' + esc(b) + '</button><button class="btn g" id="c0">취소</button></div>';
+    document.body.appendChild(s);
+    s.querySelector('#c1').onclick = () => { s.remove(); res(1); }; s.querySelector('#c2').onclick = () => { s.remove(); res(2); }; s.querySelector('#c0').onclick = () => { s.remove(); res(0); };
+  });
+}
+const dlKey = f => 'dl|' + f.name + '|' + f.size + '|' + f.modified;
 async function toDownloads(f, openAfter) {
   try {
+    // 이미 받은 파일이면 사본(1),(2)…를 또 만들지 않고 폴더만 연다 (없어졌으면 '다시 받기')
+    let got = {}; try { got = JSON.parse(localStorage.getItem('dlDone') || '{}'); } catch (e) { }
+    if (got[dlKey(f)]) {
+      const c = await choose3('이미 받은 파일이에요.\n' + f.name, '폴더 열기', '다시 받기');
+      if (c === 0) return;
+      if (c === 1) { if (typeof Native.openDownloads === 'function') Native.openDownloads(); return; }
+    } else if (f.size > 100 * 1048576) {
+      if (!await ask(f.name + '\n' + kb(f.size) + ' 파일이에요. 폰에 받을까요?\n(와이파이에서 받는 걸 권해요)', '받기')) return;
+    }
     window.__toast('받는 중… (큰 파일은 시간이 걸려요)');
     if (typeof Native.downloadToDownloads === 'function') {
       const d = await nat('downloadToDownloads', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
@@ -494,6 +512,7 @@ async function toDownloads(f, openAfter) {
       if (typeof Native.exportDownload !== 'function') { window.__toast('앱을 새 버전으로 설치하면 다운로드 폴더에 바로 저장돼요. 지금은 공유 창에서 저장 위치를 골라 주세요'); return Native.shareFile(r.path, mimeOfLocal(f.name)); }
       const x = await nat('exportDownload', r.path, f.name); if (x.error) throw new Error(x.error);
     }
+    try { const g = JSON.parse(localStorage.getItem('dlDone') || '{}'); g[dlKey(f)] = 1; const ks = Object.keys(g); if (ks.length > 200) delete g[ks[0]]; localStorage.setItem('dlDone', JSON.stringify(g)); } catch (e) { }
     window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
     if (openAfter !== false && typeof Native.openDownloads === 'function') setTimeout(() => Native.openDownloads(), 600);
   } catch (e) { lErr(e); }

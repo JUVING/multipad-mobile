@@ -83,16 +83,21 @@ tabs.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset
 
 /* ---------- 연결 ---------- */
 function showConnect(msg) {
-  tabs.hidden = true; $('#fab').hidden = true; view.className = ''; backFn = null; setHeader('PC 연결', false); setState('');
+  tabs.hidden = true; $('#fab').hidden = true; view.className = ''; backFn = () => { tab = 'home'; showFiles(); }; setHeader('PC 연결', true); setState('');
   view.innerHTML = `
     <div class="card"><h2>QR 로 연결</h2><p>PC 의 Multi Pad → 휴대폰 연결 창에 보이는 QR 을 찍어 주세요. 같은 와이파이여야 해요.</p>
       <button class="btn" id="scan">QR 스캔</button></div>
     <div class="card"><h2>번호로 연결</h2><p>QR 이 안 되면 PC 화면의 주소와 4자리 번호를 입력하세요.</p>
       <label>PC 주소 (예: 192.168.0.12:48210)</label><input type="text" id="addr" inputmode="url" value="${esc(st.host ? st.host + ':' + st.port : '')}">
-      <label>4자리 번호</label><input type="tel" id="pin" maxlength="4">
+      <label>4자리 번호</label><input type="tel" id="pin" maxlength="4" enterkeyhint="go" autocomplete="off">
       <button class="btn g" id="manual">연결</button></div>
-    <p class="empty" id="msg">${esc(msg || '')}</p>`;
+    <p class="empty" id="msg">${esc(msg || '')}</p><div style="height:45vh"></div>`;
   $('#scan').onclick = scanQr;
+  // 키보드가 '연결' 버튼을 가리지 않게: 입력칸이 보이도록 스크롤하고, 키보드의 이동(Enter) 키로도 연결
+  ['#addr', '#pin'].forEach(x => $(x).addEventListener('focus', e => setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 350)));
+  $('#pin').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pin').blur(); $('#manual').click(); } });
+  $('#addr').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#pin').focus(); } });
+  if (st.host && st.port) setTimeout(() => { try { $('#pin').focus(); } catch (x) { } }, 400);   // 이전에 연결한 PC 면 번호만 넣으면 됨
   $('#manual').onclick = async () => {
     const m = /^\s*(?:http:\/\/)?([\d.]+):(\d{2,5})\s*$/.exec($('#addr').value); const pin = $('#pin').value.trim();
     if (!m) return window.__toast('주소를 192.168.0.12:48210 처럼 입력해 주세요');
@@ -130,6 +135,7 @@ async function pair(host, port, q) {
   if (r.status !== 200 || !j.session) return window.__toast(j.error || '연결하지 못했어요');
   Object.assign(st, { host, port, session: j.session, pc: j.pc || 'PC' }); save();
   window.__toast(st.pc + ' 에 연결됐어요'); syncAsked = false;
+  enableLink(); tab = 'home';   // 연결했다는 건 PC 연결을 쓰겠다는 뜻 → 켜 두고 문서 화면(PC 파일)으로
   showFiles();
 }
 
@@ -174,10 +180,13 @@ async function showFiles() {
   setHeader(tab === 'home' ? 'Multi Pad' : tab === 'link' ? '테더링' : '설정', false);
   if (tab === 'link') return showLink();
   if (tab === 'settings') return showSettings();
-  view.innerHTML = '<p class="empty">불러오는 중…</p>'; const mySeq = ++showSeq;
+  // 홈을 다시 읽을 때 화면을 비우지 않고 스크롤 위치를 지킨다 (목록이 갑자기 바뀌어 엉뚱한 곳을 누르는 문제 방지)
+  const keepTop = (tab === 'home' && view.querySelector('.hero')) ? view.scrollTop : 0;
+  const keepScroll = () => { if (keepTop) { view.scrollTop = keepTop; setTimeout(() => { view.scrollTop = keepTop; }, 250); } };
+  if (!keepTop) view.innerHTML = '<p class="empty">불러오는 중…</p>'; const mySeq = ++showSeq;
   try { if (!linkOn() || !st.session || !st.host) throw Object.assign(new Error('연결 안 됨'), { off: true }); await Promise.race([loadFiles(), new Promise((_, no) => setTimeout(() => no(new Error('PC 응답이 없어요')), 12000))]); if (mySeq !== showSeq) return; }
-  catch (e) { if (mySeq !== showSeq) return; if (tab === 'home') { files = []; setState(linkOn() ? (st.session ? '끊김' : '연결 안 됨') : '', 'bad'); return showHome(true); } if (e.off) return showLinkNeeded(); return connFail(e); }
-  if (tab === 'home') { showHome(false); allowSync(); if (!syncAsked) { syncAsked = true; calSync(true); } }
+  catch (e) { if (mySeq !== showSeq) return; if (tab === 'home') { files = []; setState(linkOn() ? (st.session ? '끊김' : '연결 안 됨') : '', 'bad'); showHome(true); return keepScroll(); } if (e.off) return showLinkNeeded(); return connFail(e); }
+  if (tab === 'home') { showHome(false); keepScroll(); allowSync(); if (!syncAsked) { syncAsked = true; calSync(true); } }
 }
 
 /* ---------- 일정 (PC 의 Pad Calendar 와 동기화) ---------- */
@@ -253,8 +262,14 @@ function calAdd(onDone) {
 }
 
 /* 연결 버튼: 이전에 연결한 PC 가 있으면 다시 연결할지 먼저 묻는다 */
+function enableLink() {
+  localStorage.setItem('pclink', '1'); if (!localStorage.getItem('pcdur')) localStorage.setItem('pcdur', '10');
+  const m = +localStorage.getItem('pcdur'); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil');
+  syncAsked = false; try { applyConn(); renderTabs(); } catch (e) { }
+}
 async function goConnect() {
-  if (st.host && st.pc && !st.session) { if (!await ask('이전에 연결한 PC 가 있어요.\n' + st.pc + ' (' + st.host + ')\n다시 연결할까요?', '연결')) return; return showConnect(); }
+  if (st.host && st.pc && !st.session) { if (!await ask('이전에 연결한 PC 가 있어요.\n' + st.pc + ' (' + st.host + ')\n다시 연결할까요?', '연결')) return; enableLink(); return showConnect(); }
+  if (!linkOn()) enableLink();
   tab = 'link'; showFiles();
 }
 function showLinkNeeded() { view.innerHTML = '<p class="empty">PC 와 연결하면 볼 수 있어요</p><button class="btn" id="gl">테더링 · 연결</button>'; $('#gl').onclick = goConnect; }
@@ -262,16 +277,19 @@ function showLinkNeeded() { view.innerHTML = '<p class="empty">PC 와 연결하�
 /* ---------- 메인 화면: 보기 · 작성 · 수정 (폰 안에서 동작, PC 연결은 선택) ---------- */
 function showHome(offline) {
   const solo = !linkOn(), nShare = files.filter(f => f.where !== 'inbox').length, nIn = files.filter(f => f.where === 'inbox').length;
+  // 연결 중에는 PC 파일을 위쪽에(주 용도), 연결이 없을 때는 안내만 아래쪽에
+  const PCBLK = `<h3 class="sec">PC 파일 <span id="go-refresh" class="rf" aria-label="새로고침">⟳</span> ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span></h3>${clipOn() ? '<div class="quick two"><button id="clip-get"><i>⎘</i>PC 클립보드 가져오기</button><button id="clip-put"><i>⎗</i>폰 클립보드 보내기</button></div>' : ''}<div id="pcfiles"></div>`;
   view.innerHTML = `
-    <div class="hero"><img src="logo.png" alt=""><div><b>${solo || offline ? 'Multi Pad' : esc(st.pc || 'PC')}</b><small>${solo ? '문서 보기 · 작성 · 수정' : offline ? 'PC 연결 안 됨 · 폰 문서는 그대로 쓸 수 있어요' : '연결됨 · 공유 ' + nShare + '개 · 받은 파일 ' + nIn + '개'}</small></div>${offline && !solo ? '<button class="btn" id="hero-link">연결</button>' : ''}</div>
+    <div class="hero"><img src="logo.png" alt=""><div><b>${solo || offline ? 'Multi Pad' : esc(st.pc || 'PC')}</b><small>${solo ? '문서 보기 · 작성 · 수정' : offline ? 'PC 연결 안 됨 · 폰 문서는 그대로 쓸 수 있어요' : '연결됨 · 공유 ' + nShare + '개 · 받은 파일 ' + nIn + '개'}</small></div>${offline || solo ? `<button class="btn" id="hero-link">${solo ? 'PC 연결' : '연결'}</button>` : ''}</div>
     <h3 class="sec">새로 작성</h3>
     <div class="quick">
       <button data-k="txt"><i>≡</i>메모</button><button data-k="md"><i>M↓</i>마크다운</button>
       <button data-k="xlsx"><i>▦</i>시트</button><button data-k="docx"><i>W</i>문서</button>
     </div>
+    ${solo || offline ? '' : PCBLK}
     <h3 class="sec">내 문서 <span id="my-refresh" class="rf" aria-label="새로고침">⟳</span> <span class="act" id="imp">⤓ 폰에서 가져오기</span></h3><div id="mydocs"></div>
     <h3 class="sec">다가오는 일정 <span class="act" id="cal-add">＋ 추가</span><span class="act" id="cal-open">▦ 달력</span>${solo ? '' : '<span class="act" id="cal-sync">동기화</span>'}</h3><div id="calbox"></div>
-    ${solo ? '' : `<h3 class="sec">PC 파일 <span id="go-refresh" class="rf" aria-label="새로고침">⟳</span> ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span></h3>${clipOn() ? '<div class="quick two"><button id="clip-get"><i>⎘</i>PC 클립보드 가져오기</button><button id="clip-put"><i>⎗</i>폰 클립보드 보내기</button></div>' : ''}<div id="pcfiles"></div>`}
+    ${solo || !offline ? '' : PCBLK}
     <p class="hint">${solo ? '다른 앱에서 <b>공유 → Multi Pad 모바일</b> 로 보내도 열려요' : '다른 앱에서 파일을 <b>공유 → Multi Pad 모바일</b> 로 보내면 폰에 저장하지 않고 바로 PC 로 복사돼요.'}</p>`;
   localList($('#mydocs')).catch(lErr);
   calRows($('#calbox')); if ($('#cal-sync')) $('#cal-sync').onclick = () => calSync(false); $('#cal-add').onclick = () => { calSel = new Date(); calSel.setHours(0, 0, 0, 0); calEdit(null); }; $('#cal-open').onclick = () => { calCur = new Date(); calCur.setDate(1); calSel = new Date(); calSel.setHours(0, 0, 0, 0); showCalendar(); };
