@@ -162,10 +162,12 @@ function trackDoc(f) {
 }
 const recentFiles = () => { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch (e) { return []; } };
 const typeLabel = n => ({ xlsx: '시트', xlsm: '시트', docx: '문서', pptx: '슬라이드', pdf: 'PDF', md: '마크다운', txt: '메모' }[ext(n)] || (T_IMG.includes(ext(n)) ? '이미지' : '파일'));
-const fileRow = f => { const d = document.createElement('div'); d.className = 'file'; d.innerHTML = `<div class="ico t-${esc(ext(f.name))}">${esc(ext(f.name).slice(0, 4).toUpperCase() || 'FILE')}</div><div class="nm"><b>${esc(f.name)}</b><small>${typeLabel(f.name)} · ${kb(f.size)} · ${esc(f.modified)}</small></div><button class="kb" aria-label="더 보기">⋮</button>`; d.onclick = ev => { if (ev.target.classList.contains('kb')) { ev.stopPropagation(); return fileMenu(f); } if (typeOf(f.name) === 'other') return toDownloads(f, true); openFile(f); }; return d; };
+const fileRow = f => { const d = document.createElement('div'); d.className = 'file'; d.innerHTML = `<div class="ico t-${esc(ext(f.name))}">${esc(ext(f.name).slice(0, 4).toUpperCase() || 'FILE')}</div><div class="nm"><b>${esc(f.name)}</b><small>${typeLabel(f.name)} · ${kb(f.size)} · ${esc(f.modified)}</small></div><button class="kb" aria-label="더 보기">⋮</button>`; if (selMode) { d.classList.toggle('sel', selSet.has(f.name)); d.querySelector('.kb').textContent = selSet.has(f.name) ? '☑' : '☐'; } d.onclick = ev => { if (selMode) { selSet.has(f.name) ? selSet.delete(f.name) : selSet.add(f.name); const h = d.parentElement && d.parentElement.parentElement; if (h && h._paint) h._paint(); return; } if (ev.target.classList.contains('kb')) { ev.stopPropagation(); return fileMenu(f); } if (typeOf(f.name) === 'other') return toDownloads(f, true); openFile(f); }; return d; };
 
 /* ---------- 홈 / 파일 ---------- */
 let files = [], scope = 'share', ftype = 'all', fquery = '';
+const SORTS = [['new', '최신순'], ['old', '오래된순'], ['name', '이름순'], ['size', '큰 순'], ['type', '종류순']];
+let fsort = localStorage.getItem('fsort') || 'new', selMode = false, selVisible = []; const selSet = new Set();
 let showSeq = 0;
 async function loadFiles() { const r = await api('/api/files'); files = JSON.parse(r.text); setState('연결됨', 'ok'); }
 function connFail(e) {
@@ -331,18 +333,51 @@ function showFileList(host) {
   host = host || view; const $h = s => host.querySelector(s);
   host.innerHTML = `<div class="seg"><button data-s="share">공유 파일</button><button data-s="inbox">받은 파일</button></div>
     <input type="text" id="fq" class="search" placeholder="파일 이름 검색" value="${esc(fquery)}">
+    <div class="ftools"><select id="fsort" aria-label="정렬">${SORTS.map(([k, l]) => `<option value="${k}" ${k === fsort ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="btn g" id="fsel">${selMode ? '선택 끝내기' : '선택'}</button></div>
     <div class="chips">${TYPES.map(([k, l]) => `<button data-t="${k}" class="${k === ftype ? 'on' : ''}">${l}</button>`).join('')}</div><div id="fl"></div>`;
   host.querySelectorAll('.seg button').forEach(b => { b.classList.toggle('on', b.dataset.s === scope); b.onclick = () => { scope = b.dataset.s; showFileList(host); }; });
   host.querySelectorAll('.chips button').forEach(b => b.onclick = () => { ftype = b.dataset.t; showFileList(host); });
   const paint = () => {
     const q = fquery.trim().toLowerCase();
     const list = files.filter(f => (f.where === 'inbox') === (scope === 'inbox') && (ftype === 'all' || typeOf(f.name) === ftype) && (!q || f.name.toLowerCase().includes(q)));
-    const box = $h('#fl'); box.innerHTML = '';
+    const cmp = { new: (a, b) => String(b.modified).localeCompare(String(a.modified)), old: (a, b) => String(a.modified).localeCompare(String(b.modified)), name: (a, b) => a.name.localeCompare(b.name, 'ko'), size: (a, b) => b.size - a.size, type: (a, b) => ext(a.name).localeCompare(ext(b.name)) || a.name.localeCompare(b.name, 'ko') }[fsort] || (() => 0);
+    list.sort(cmp);
+    const box = $h('#fl'); box.innerHTML = ''; selVisible = list;
+    selBar(host);
     if (!list.length) { box.innerHTML = `<p class="empty">${files.length ? '조건에 맞는 파일이 없어요' : scope === 'inbox' ? '폰에서 보낸 파일이 없어요' : '공유된 파일이 없어요<br>PC 의 공유 폴더에 파일을 넣으면 여기에 보여요'}</p>`; return; }
     list.forEach(f => box.appendChild(fileRow(f)));
   };
   $h('#fq').oninput = e => { fquery = e.target.value; paint(); };
+  $h('#fsort').onchange = e => { fsort = e.target.value; localStorage.setItem('fsort', fsort); paint(); };
+  $h('#fsel').onclick = () => { selMode = !selMode; selSet.clear(); showFileList(host); };
+  host._paint = paint;
   paint();
+}
+
+/* ---------- 여러 개 선택: 폰에 저장 / PC 에서 삭제 ---------- */
+function selBar(host) {
+  let bar = host.querySelector('.selbar'); if (!selMode) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.className = 'selbar'; host.appendChild(bar); }
+  const n = selSet.size;
+  bar.innerHTML = `<span>${n}개 선택</span><button class="btn g" id="sa">${n && n === selVisible.length ? '선택 해제' : '전체'}</button><button class="btn" id="sdn" ${n ? '' : 'disabled'}>폰에 저장</button><button class="btn d" id="sdl" ${n ? '' : 'disabled'}>삭제</button>`;
+  bar.querySelector('#sa').onclick = () => { if (n && n === selVisible.length) selSet.clear(); else selVisible.forEach(f => selSet.add(f.name)); host._paint(); };
+  bar.querySelector('#sdn').onclick = async () => {
+    const L = selVisible.filter(f => selSet.has(f.name)); if (!L.length) return;
+    const big = L.reduce((s, f) => s + f.size, 0);
+    if (!await ask(L.length + '개 (' + kb(big) + ') 를 폰의 다운로드 폴더에 저장할까요?' + (big > 200 * 1048576 ? '\n용량이 커요. 와이파이에서 받는 걸 권해요.' : ''), '저장')) return;
+    let ok = 0; for (let i = 0; i < L.length; i++) { window.__toast('받는 중 ' + (i + 1) + '/' + L.length + ' · ' + L[i].name); if (await toDownloads(L[i], false, true)) ok++; }
+    window.__toast(ok + '개를 저장했어요: 내 파일 → 다운로드 → MultiPad'); selMode = false; selSet.clear(); showFileList(host);
+    if (ok && typeof Native.openDownloads === 'function') setTimeout(() => Native.openDownloads(), 600);
+  };
+  bar.querySelector('#sdl').onclick = async () => {
+    const L = selVisible.filter(f => selSet.has(f.name)); if (!L.length) return;
+    if (!await ask(L.length + '개를 PC 에서 삭제할까요?\n파일마다 PC 에서 허용해야 하고, 삭제된 파일은 .백업 폴더로 옮겨져요.', '삭제', true)) return;
+    let ok = 0; for (let i = 0; i < L.length; i++) {
+      window.__toast('PC 에서 허용을 기다려요 ' + (i + 1) + '/' + L.length);
+      try { const r = await api('/api/del?name=' + enc(L[i].name), 'POST', ''); if (r.status === 200) ok++; else if (r.status === 403 || r.status === 409) break; } catch (e) { break; }
+    }
+    window.__toast(ok + '개를 삭제했어요'); selMode = false; selSet.clear(); showFiles();
+  };
 }
 
 /* ---------- 간단한 마크다운 미리보기 ---------- */

@@ -490,18 +490,19 @@ function choose3(msg, a, b) {
   });
 }
 const dlKey = f => 'dl|' + f.name + '|' + f.size + '|' + f.modified;
-async function toDownloads(f, openAfter) {
+async function toDownloads(f, openAfter, batch) {
   try {
     // 이미 받은 파일이면 사본(1),(2)…를 또 만들지 않고 폴더만 연다 (없어졌으면 '다시 받기')
     let got = {}; try { got = JSON.parse(localStorage.getItem('dlDone') || '{}'); } catch (e) { }
-    if (got[dlKey(f)]) {
+    if (batch) { if (got[dlKey(f)]) return true; }
+    else if (got[dlKey(f)]) {
       const c = await choose3('이미 받은 파일이에요.\n' + f.name, '폴더 열기', '다시 받기');
       if (c === 0) return;
       if (c === 1) { if (typeof Native.openDownloads === 'function') Native.openDownloads(); return; }
-    } else if (f.size > 100 * 1048576) {
+    } else if (f.size > 100 * 1048576 && !batch) {
       if (!await ask(f.name + '\n' + kb(f.size) + ' 파일이에요. 폰에 받을까요?\n(와이파이에서 받는 걸 권해요)', '받기')) return;
     }
-    window.__toast('받는 중… (큰 파일은 시간이 걸려요)');
+    if (!batch) window.__toast('받는 중… (큰 파일은 시간이 걸려요)');
     if (typeof Native.downloadToDownloads === 'function') {
       const d = await nat('downloadToDownloads', base() + '/api/file?name=' + enc(f.name), hdr(), f.name);
       if (d.error || d.status !== 200) throw new Error(d.error || '받지 못했어요');
@@ -513,9 +514,11 @@ async function toDownloads(f, openAfter) {
       const x = await nat('exportDownload', r.path, f.name); if (x.error) throw new Error(x.error);
     }
     try { const g = JSON.parse(localStorage.getItem('dlDone') || '{}'); g[dlKey(f)] = 1; const ks = Object.keys(g); if (ks.length > 200) delete g[ks[0]]; localStorage.setItem('dlDone', JSON.stringify(g)); } catch (e) { }
+    if (batch) return true;
     window.__toast('저장했어요: 내 파일 → 다운로드 → MultiPad → ' + f.name);
     if (openAfter !== false && typeof Native.openDownloads === 'function') setTimeout(() => Native.openDownloads(), 600);
-  } catch (e) { lErr(e); }
+    return true;
+  } catch (e) { if (batch) { window.__toast('받지 못했어요: ' + f.name + ' (' + (e && e.message || e) + ')'); return false; } lErr(e); return false; }
 }
 function menuSheet(title, mvLabel, onMove, onDel) {
   closeSheet();
