@@ -128,7 +128,7 @@ async function scanQr() {
 
 async function pair(host, port, q) {
   window.__toast('연결 중…');
-  const url = `https://${host}:${port}/api/pair?${q}&name=${encodeURIComponent(info.model)}`;
+  const url = `https://${host}:${port}/api/pair?${q}&name=${encodeURIComponent(info.model)}&dk=${devKey()}`;
   const r = await nat('http', 'GET', url, '{}', '');
   if (r.error) return window.__toast('연결 실패: ' + r.error);
   let j = {}; try { j = JSON.parse(r.text); } catch (e) { }
@@ -172,7 +172,7 @@ let showSeq = 0;
 async function loadFiles() { const r = await api('/api/files'); files = JSON.parse(r.text); setState('연결됨', 'ok'); }
 function connFail(e) {
   setState('끊김', 'bad'); if (e.auth) return showConnect(e.message);
-  view.innerHTML = `<p class="empty">PC 에 연결하지 못했어요<br>${esc(e.message)}</p><button class="btn g" id="retry">다시 시도</button><button class="btn g" id="rc">다시 연결</button>`; $('#retry').onclick = showFiles; $('#rc').onclick = () => showConnect();
+  view.innerHTML = `<p class="empty">PC 에 연결하지 못했어요<br>${esc(e.message)}</p><button class="btn g" id="retry">다시 시도</button><button class="btn g" id="rc">다시 연결</button>`; $('#retry').onclick = showFiles; $('#rc').onclick = () => { if (st.host && st.pc) resumePc(); else showConnect(); };
 }
 
 async function showFiles() {
@@ -269,8 +269,18 @@ function enableLink() {
   const m = +localStorage.getItem('pcdur'); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil');
   syncAsked = false; try { applyConn(); renderTabs(); } catch (e) { }
 }
+/* 이 폰의 '다시 연결' 열쇠 (이 앱 안에만 저장). 한 번 연결한 PC 에 번호 없이, PC 의 허용만으로 다시 연결할 때 쓴다 */
+function devKey() { let k = localStorage.getItem('dk'); if (!k || k.length < 24) { k = Array.from(crypto.getRandomValues(new Uint8Array(24))).map(b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[b % 62]).join(''); localStorage.setItem('dk', k); } return k; }
+async function resumePc() {
+  window.__toast('PC 에서 허용해 주세요…');
+  const r = await nat('http', 'GET', `https://${st.host}:${st.port}/api/resume?dk=${devKey()}&name=${encodeURIComponent(info.model)}`, '{}', '');
+  let j = {}; try { j = JSON.parse(r.text || '{}'); } catch (e) { }
+  if (r.error || r.status !== 200 || !j.session) { showConnect(r.error ? 'PC 가 꺼졌거나 다시 시작됐어요. QR 이나 번호로 연결해 주세요' : (j.error || '다시 연결하지 못했어요. 번호로 연결해 주세요')); return false; }
+  Object.assign(st, { session: j.session, pc: j.pc || st.pc }); save();
+  window.__toast(st.pc + ' 에 다시 연결됐어요'); syncAsked = false; enableLink(); tab = 'home'; showFiles(); return true;
+}
 async function goConnect() {
-  if (st.host && st.pc && !st.session) { if (!await ask('이전에 연결한 PC 가 있어요.\n' + st.pc + ' (' + st.host + ')\n다시 연결할까요?', '연결')) return; enableLink(); return showConnect(); }
+  if (st.host && st.pc && !st.session) { if (!await ask('이전에 연결한 PC 가 있어요.\n' + st.pc + ' (' + st.host + ')\n다시 연결할까요?\n(PC 에서 허용만 누르면 돼요)', '연결')) return; enableLink(); return resumePc(); }
   if (!linkOn()) enableLink();
   tab = 'link'; showFiles();
 }
