@@ -120,6 +120,8 @@ table.mdt{border-collapse:collapse;margin:.6em 0}table.mdt th,table.mdt td{borde
 .cal-g .dots{display:flex;gap:2px;justify-content:center;margin-top:3px;flex-wrap:wrap}.cal-g .dots i{width:6px;height:6px;border-radius:50%;background:var(--ac)}
 .sheet label{display:block;margin:8px 0 2px;color:var(--mu);font-size:12px}.sheet.tall>div{max-height:92vh;overflow-y:auto}
 .sheet input[type=date],.sheet input[type=time],.sheet input[type=number],.sheet select,.sheet textarea{width:100%;box-sizing:border-box}
+.sheet input[type=date],.sheet input[type=time],.sheet select{background:var(--ctl);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:10px;font:inherit;color-scheme:dark}
+input[type=checkbox]{accent-color:#2b8cff}
 .two{display:grid;grid-template-columns:1.4fr 1fr;gap:6px;margin-bottom:4px}
 .ck{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 2px}.ck label{margin:0;color:var(--tx);font-size:14px}
 .chips2{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.chips2 button{background:var(--ctl);border:1px solid var(--bd);color:var(--tx);border-radius:16px;padding:6px 12px;font-size:13px}.chips2 button.on{background:var(--ac);border-color:var(--ac);color:#fff}
