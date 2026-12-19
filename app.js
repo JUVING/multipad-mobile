@@ -690,8 +690,7 @@ async function showSettings() {
     <div class="sg"><h4>보안 · 개인정보</h4>
       <div class="srow"><span>문서·일정은 폰 안에만 있고 서버로 올리지 않아요<small>PC 연결은 암호화(TLS)+PC 인증서 확인 · 화면 나간 지 2분 지나면 연결을 끊고 앱을 꺼요 · 업데이트는 서명 확인 후 적용 · 앱 데이터는 백업 안 됨</small></span></div></div>
     <div class="sg"><h4>앱 정보</h4>
-      <div class="srow"><span>화면 버전</span><b>${info.ui} (${esc(info.source)})</b></div>
-      <div class="srow"><span>앱 버전</span><b>${esc(info.apk)}</b></div>
+      <div class="srow"><span>버전</span><b>${esc(info.apk)}.${info.ui}</b></div>
       <div class="srow"><span>업데이트</span><button class="btn g" id="supd">${updState === 'available' ? '새 화면 받기' : '확인'}</button></div></div>`;
   $('#slink').onchange = async e => {
     if (e.target.checked) { localStorage.setItem('pclink', '1'); if (!localStorage.getItem('pcdur')) localStorage.setItem('pcdur', '10'); const m = +localStorage.getItem('pcdur'); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil'); syncAsked = false; window.__toast('PC 연결을 켰어요 (테더링 탭)'); }
@@ -726,8 +725,7 @@ function openMenu() {
   const s = document.createElement('div'); s.className = 'sheet';
   s.innerHTML = `<div><h3>설정</h3>
     <div class="kv"><span>연결된 PC</span><b>${esc(st.session ? st.pc + ' (' + st.host + ')' : '없음')}</b></div>
-    <div class="kv"><span>화면 버전</span><b>${info.ui} (${esc(info.source)})</b></div>
-    <div class="kv"><span>앱 버전</span><b>${esc(info.apk)}</b></div>
+    <div class="kv"><span>버전</span><b>${esc(info.apk)}.${info.ui}</b></div>
     <button class="btn g" id="upd">${updState === 'available' ? '새 화면 받기' : '업데이트 확인'}</button>
     ${st.session ? '<button class="btn g" id="dc">연결 해제</button>' : ''}
     <button class="btn g" id="cl">닫기</button></div>`;
