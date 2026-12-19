@@ -214,7 +214,7 @@ let syncAsked = false;
 /* auto=true: 연결 직후 자동 확인 (차이가 있을 때만 묻는다) */
 async function calSync(auto) {
   let j;
-  try { const r = await api('/api/cal'); if (r.status !== 200) throw new Error('PC 가 일정 동기화를 지원하지 않아요 (PC 프로그램을 최신으로 업데이트해 주세요)'); j = JSON.parse(r.text); }
+  try { const r = await api('/api/cal'); if (r.status !== 200) throw new Error('PC 가 일정 동기화를 지원하지 않아요 (PC 프로그램을 최신으로 업데이트해 주세요)'); j = JSON.parse(r.text); if (j.tags && typeof j.tags === 'object') localStorage.setItem('tagcol', JSON.stringify(j.tags)); }
   catch (e) { if (!auto) window.__toast(e.message); return; }
   const local = calLoad(), d = calDiff(local, j.events);
   if (!d.toPc.length && !d.toPhone.length) { if (!auto) window.__toast('일정이 PC 와 같아요'); return; }
@@ -240,7 +240,7 @@ function calRows(box) {
   box.innerHTML = '';
   l.forEach(e => {
     const d = document.createElement('div'); d.className = 'file';
-    d.innerHTML = `<div class="ico cal">${new Date(e.Start).getDate()}</div><div class="nm"><b>${esc(e.Title || '(제목 없음)')}</b><small>${dayText(e)}</small></div>`;
+    d.innerHTML = `<div class="ico cal" style="color:${evColor(e)};box-shadow:inset 0 0 0 2px ${evColor(e)}">${new Date(e.Start).getDate()}</div><div class="nm"><b>${esc(tagless(e.Title) || '(제목 없음)')}</b><small>${dayText(e)}</small></div>`;
     d.onclick = () => { calSel = new Date((e.Start || '').slice(0, 10) + 'T00:00:00'); calEdit(e._o || e); };
     box.appendChild(d);
   });

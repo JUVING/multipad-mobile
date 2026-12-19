@@ -387,7 +387,14 @@ function calMap(from, to) {
   Object.values(M).forEach(a => a.sort((x, y) => (x.e.AllDay ? '' : x.e.Start || '') < (y.e.AllDay ? '' : y.e.Start || '') ? -1 : 1));
   return M;
 }
-const evColor = e => /^#[0-9a-fA-F]{6}$/.test(e.Color || '') ? e.Color : '#2689f5';
+/* ---- #태그: PC 의 Pad Calendar 와 같은 규칙으로 색을 정한다 (일정 개별 색 > 첫 번째 태그 색 > 기본색) ---- */
+const TAG_RE = /(^|[^\p{L}\p{N}_#])#([\p{L}\p{N}_]+)/gu;
+const tagsOf = (...texts) => { const l = []; texts.forEach(t => { if (!t || String(t).indexOf('#') < 0) return; for (const m of String(t).matchAll(TAG_RE)) if (!l.some(x => x.toLowerCase() === m[2].toLowerCase())) l.push(m[2]); }); return l; };
+const TAG_DEF = { '출장': '#F76B15', '회의': '#3E63DD', '개인': '#30A46C', '중요': '#E5484D' };
+const tagReg = () => { try { const j = JSON.parse(localStorage.getItem('tagcol') || 'null'); return j && Object.keys(j).length ? j : TAG_DEF; } catch (e) { return TAG_DEF; } };
+function tagAuto(tag) { let h = 2166136261; for (const c of tag.toLowerCase()) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; const hue = h % 360, a = 0.55 * 0.45, F = n => { const k = (n + hue / 30) % 12, v = 0.45 - a * Math.max(-1, Math.min(Math.min(k - 3, 9 - k), 1)); return Math.round(v * 255).toString(16).padStart(2, '0'); }; return '#' + F(0) + F(8) + F(4); }
+const tagColor = t => { const r = tagReg(); for (const k of Object.keys(r)) if (k.toLowerCase() === t.toLowerCase() && r[k]) return r[k]; return tagAuto(t); };
+const evColor = e => { if (/^#[0-9a-fA-F]{6}$/.test(e.Color || '')) return e.Color; const t = tagsOf(e.Title, e.Memo); return t.length ? tagColor(t[0]) : '#2689f5'; };
 const evTime = e => e.AllDay ? '종일' : (e.Start || '').slice(11, 16) + (e.End && e.End.slice(11, 16) !== (e.Start || '').slice(11, 16) && (e.End || '').slice(0, 10) === (e.Start || '').slice(0, 10) ? '~' + e.End.slice(11, 16) : '');
 const tagless = t => String(t || '').replace(/\s*#\S+/g, '').trim() || String(t || '');
 
@@ -438,6 +445,7 @@ function calEdit(e) {
   const s = document.createElement('div'); s.className = 'sheet tall';
   s.innerHTML = `<div><h3>${e ? '일정 편집' : '새 일정'}</h3>
     <label>제목 <small>(#태그 가능)</small></label><input type="text" id="ct" value="${esc(e ? e.Title || '' : '')}" placeholder="제목">
+    <div id="tagrow" class="chips2"></div>
     <div class="ck"><label><input type="checkbox" id="k-all" ${e && e.AllDay ? 'checked' : ''}> 종일</label><label><input type="checkbox" id="k-todo" ${e && e.IsTodo ? 'checked' : ''}> 할 일</label><label id="l-done"><input type="checkbox" id="k-done" ${e && e.Done ? 'checked' : ''}> 완료</label><label><input type="checkbox" id="k-dd" ${e && e.DDay ? 'checked' : ''}> D-day 표시</label></div>
     <label>일시</label><div class="two"><input type="date" id="sd" value="${S.slice(0, 10)}"><input type="time" id="st" value="${S.slice(11, 16) || '09:00'}"></div><div class="two"><input type="date" id="ed" value="${E.slice(0, 10)}"><input type="time" id="et" value="${E.slice(11, 16) || '10:00'}"></div>
     <label>장소</label><input type="text" id="loc" value="${esc(e ? e.Location || '' : '')}">
@@ -451,6 +459,18 @@ function calEdit(e) {
     <label>메모</label><textarea id="memo" rows="3">${esc(e ? e.Memo || '' : '')}</textarea>
     <div class="row"><button class="btn g" id="cc">취소</button><button class="btn" id="co">확인</button></div>${e ? '<button class="btn d" id="cd">삭제</button>' : ''}</div>`;
   document.body.appendChild(s); const q = x => s.querySelector(x);
+  // 태그 칩: 누르면 제목에 #태그 를 넣고/빼며, PC 달력과 같은 색으로 보인다 (직접 #태그 를 써도 된다)
+  const tagList = () => { const m = new Map(); Object.keys(tagReg()).forEach(k => m.set(k.toLowerCase(), k)); calLoad().forEach(ev => tagsOf(ev.Title, ev.Memo).forEach(t => { if (!m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); })); return [...m.values()].slice(0, 24); };
+  const paintTags = () => {
+    const cur = tagsOf(q('#ct').value).map(x => x.toLowerCase());
+    q('#tagrow').innerHTML = tagList().map(t => { const on = cur.includes(t.toLowerCase()), c = tagColor(t); return `<button type="button" data-t="${esc(t)}" class="${on ? 'on' : ''}" style="border-color:${c};${on ? 'background:' + c + ';color:#fff' : 'color:' + c}">#${esc(t)}</button>`; }).join('');
+    q('#tagrow').querySelectorAll('button').forEach(b => b.onclick = () => {
+      const t = b.dataset.t, inp = q('#ct'), src = '\\s*#' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])';
+      if (new RegExp(src, 'iu').test(inp.value)) inp.value = inp.value.replace(new RegExp(src, 'giu'), '').trim(); else inp.value = (inp.value.trim() + ' #' + t).trim();
+      paintTags();
+    });
+  };
+  q('#ct').addEventListener('input', paintTags); paintTags();
   const sync = () => { const all = q('#k-all').checked; q('#st').style.display = q('#et').style.display = all ? 'none' : ''; q('#l-done').style.display = q('#k-todo').checked ? '' : 'none'; const v = q('#rep').value; q('#rbox').style.display = v && v !== 'Lunar' ? '' : 'none'; q('#rdays').style.display = v === 'Weekly' ? '' : 'none'; q('#runtil').style.display = q('#rend').value === 'until' ? '' : 'none'; q('#rcnt').style.display = q('#rend').value === 'count' ? '' : 'none'; };
   ['#k-all', '#k-todo', '#rep', '#rend'].forEach(x => q(x).onchange = sync); sync();
   q('#sd').onchange = () => { if (q('#ed').value < q('#sd').value) q('#ed').value = q('#sd').value; };
