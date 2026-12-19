@@ -64,6 +64,10 @@ async function api(path, method = 'GET', body = '', extra = {}) {
 
 /* ---------- 작은 도구 ---------- */
 /* WebView 에서는 confirm() 이 안 뜨므로 직접 만든 확인창 */
+/* 연결한 PC 별칭 (이 폰 안에만 저장, PC 이름별) */
+const pcAliases = () => { try { return JSON.parse(localStorage.getItem('pcalias') || '{}') || {}; } catch (e) { return {}; } };
+const pcName = () => pcAliases()[st.pc] || st.pc || '';
+function askName(title, cur) { return new Promise(res => { const s = document.createElement('div'); s.className = 'sheet'; s.innerHTML = '<div><h3>' + esc(title) + '</h3><input id="nm" maxlength="30" placeholder="별칭 (비우면 원래 이름)" style="width:100%;box-sizing:border-box;margin:8px 0"><button class="btn" id="ok">저장</button><button class="btn g" id="no">취소</button></div>'; document.body.appendChild(s); const i = s.querySelector('#nm'); i.value = cur || ''; setTimeout(() => i.focus(), 100); s.querySelector('#ok').onclick = () => { const v = i.value.trim(); s.remove(); res(v); }; s.querySelector('#no').onclick = () => { s.remove(); res(null); }; i.onkeydown = e => { if (e.key === 'Enter') s.querySelector('#ok').click(); }; }); }
 function ask(msg, okText, danger) { return new Promise(res => { const s = document.createElement('div'); s.className = 'sheet'; s.innerHTML = '<div><h3>' + esc(msg) + '</h3><button class=\"btn ' + (danger ? 'd' : '') + '\" id=\"ok\">' + esc(okText || '확인') + '</button><button class=\"btn g\" id=\"no\">취소</button></div>'; document.body.appendChild(s); s.querySelector('#ok').onclick = () => { s.remove(); res(true); }; s.querySelector('#no').onclick = () => { s.remove(); res(false); }; }); }
 let toastT;
 window.__toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); };
@@ -292,7 +296,7 @@ function showHome(offline) {
   // 연결 중에는 PC 파일을 위쪽에(주 용도), 연결이 없을 때는 안내만 아래쪽에
   const PCBLK = `<h3 class="sec">PC 파일 <span id="go-refresh" class="rf" aria-label="새로고침">⟳</span> ${browseOn() ? '<span class="act" id="go-browse">▤ 찾아보기</span>' : ''}<span class="act" id="go-send">⇪ PC로 보내기</span></h3>${clipOn() ? '<div class="quick two"><button id="clip-get"><i>⎘</i>PC 클립보드 가져오기</button><button id="clip-put"><i>⎗</i>폰 클립보드 보내기</button></div>' : ''}<div id="pcfiles"></div>`;
   view.innerHTML = `
-    <div class="hero"><img src="logo.png" alt=""><div><b>${solo || offline ? 'Multi Pad' : esc(st.pc || 'PC')}</b><small>${solo ? '문서 보기 · 작성 · 수정' : offline ? 'PC 연결 안 됨 · 폰 문서는 그대로 쓸 수 있어요' : '연결됨 · 공유 ' + nShare + '개 · 받은 파일 ' + nIn + '개'}</small></div>${offline || solo ? `<button class="btn" id="hero-link">${solo ? 'PC 연결' : '연결'}</button>` : ''}</div>
+    <div class="hero"><img src="logo.png" alt=""><div><b>${solo || offline ? 'Multi Pad' : esc(pcName() || 'PC')}</b><small>${solo ? '문서 보기 · 작성 · 수정' : offline ? 'PC 연결 안 됨 · 폰 문서는 그대로 쓸 수 있어요' : '연결됨 · 공유 ' + nShare + '개 · 받은 파일 ' + nIn + '개'}</small></div>${offline || solo ? `<button class="btn" id="hero-link">${solo ? 'PC 연결' : '연결'}</button>` : ''}</div>
     <h3 class="sec">새로 작성</h3>
     <div class="quick">
       <button data-k="txt"><i>≡</i>메모</button><button data-k="md"><i>M↓</i>마크다운</button>
@@ -420,7 +424,7 @@ async function showLink() {
   const code = fp ? (fp.slice(0, 4) + '-' + fp.slice(4, 8)).toUpperCase() : '-';
   view.innerHTML = `
     <div class="card"><h2>현재 연결</h2>
-      <div class="kv"><span>PC</span><b>${esc(st.pc || '-')}</b></div>
+      <div class="kv"><span>PC</span><b>${esc(pcName() || '-')}${pcName() !== st.pc && st.pc ? ' <small>('+esc(st.pc)+')</small>' : ''} <button class="btn g" id="lalias" style="padding:2px 10px;margin-left:6px">별칭</button></b></div>
       <div class="kv"><span>주소</span><b>${esc(st.host ? st.host + ':' + st.port : '-')}</b></div>
       <div class="kv"><span>확인 코드</span><b>${esc(code)}</b></div>
       <div class="kv"><span>상태</span><b id="lstate">확인 중…</b></div>
@@ -440,6 +444,7 @@ async function showLink() {
     try { const r = await api('/api/files'); s.textContent = r.status === 200 ? '연결됨' : '응답 이상 (' + r.status + ')'; setState('연결됨', 'ok'); }
     catch (e) { s.textContent = e.auth ? '세션 만료 - 다시 연결' : '끊김 (PC 꺼짐/다른 와이파이)'; setState('끊김', 'bad'); }
   };
+  $('#lalias').onclick = async () => { if (!st.pc) return window.__toast('연결한 PC 가 없어요'); const v = await askName('이 PC 의 별칭', pcAliases()[st.pc] || ''); if (v === null) return; const m = pcAliases(); if (v) m[st.pc] = v; else delete m[st.pc]; localStorage.setItem('pcalias', JSON.stringify(m)); window.__toast(v ? '별칭을 저장했어요' : '별칭을 지웠어요'); showLink(); };
   $('#lping').onclick = ping; $('#lqr').onclick = scanQr; $('#lman').onclick = () => showConnect(); $('#ldis').onclick = async () => { if (await ask('PC 와의 연결을 해제할까요?', '해제', true)) disconnect(); };
   ping();
 }
