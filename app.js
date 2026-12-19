@@ -272,7 +272,7 @@ function enableLink() {
 /* 이 폰의 '다시 연결' 열쇠 (이 앱 안에만 저장). 한 번 연결한 PC 에 번호 없이, PC 의 허용만으로 다시 연결할 때 쓴다 */
 function devKey() { let k = localStorage.getItem('dk'); if (!k || k.length < 24) { k = Array.from(crypto.getRandomValues(new Uint8Array(24))).map(b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[b % 62]).join(''); localStorage.setItem('dk', k); } return k; }
 async function resumePc() {
-  window.__toast('PC 에서 허용해 주세요…');
+  window.__toast('PC 에 다시 연결을 요청했어요 (PC 에 허용 창이 떠요)…');
   const r = await nat('http', 'GET', `https://${st.host}:${st.port}/api/resume?dk=${devKey()}&name=${encodeURIComponent(info.model)}`, '{}', '');
   let j = {}; try { j = JSON.parse(r.text || '{}'); } catch (e) { }
   if (r.error || r.status !== 200 || !j.session) { showConnect(r.error ? 'PC 가 꺼졌거나 다시 시작됐어요. QR 이나 번호로 연결해 주세요' : (j.error || '다시 연결하지 못했어요. 번호로 연결해 주세요')); return false; }
