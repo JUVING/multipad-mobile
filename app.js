@@ -701,7 +701,7 @@ async function showSettings() {
       <div class="srow"><span>문서·일정은 폰 안에만 있고 서버로 올리지 않아요<small>PC 연결은 암호화(TLS)+PC 인증서 확인 · 화면 나간 지 2분 지나면 연결을 끊고 앱을 꺼요 · 업데이트는 서명 확인 후 적용 · 앱 데이터는 백업 안 됨</small></span></div></div>
     <div class="sg"><h4>앱 정보</h4>
       <div class="srow"><span>버전</span><b>${esc(info.apk)}.${info.ui}</b></div>
-      <div class="srow"><span>업데이트</span><button class="btn g" id="supd">${updState === 'available' ? '새 화면 받기' : '확인'}</button></div></div>`;
+      <div class="srow"><span>업데이트</span><button class="btn g" id="supd">${updState === 'available' ? '새로운 버전 받기' : '확인'}</button></div></div>`;
   $('#slink').onchange = async e => {
     if (e.target.checked) { localStorage.setItem('pclink', '1'); if (!localStorage.getItem('pcdur')) localStorage.setItem('pcdur', '10'); const m = +localStorage.getItem('pcdur'); if (m) localStorage.setItem('pcuntil', String(Date.now() + m * 60000)); else localStorage.removeItem('pcuntil'); syncAsked = false; window.__toast('PC 연결을 켰어요 (테더링 탭)'); }
     else { if (!await ask('PC 연결을 끌까요? 앱은 폰 안에서만 동작하고 PC 와 통신하지 않아요.', '끄기', true)) { e.target.checked = true; return; } localStorage.setItem('pclink', '0'); localStorage.removeItem('pcuntil'); }
@@ -719,12 +719,12 @@ async function showSettings() {
   $('#supd').onclick = async () => {
     const b = $('#supd'); b.disabled = true;
     if (updState !== 'available') { b.textContent = '확인 중…'; const r = await nat('updateCheck'); updState = r.state;
-      if (r.state === 'available') { b.textContent = '새 화면 받기'; b.disabled = false; return window.__toast('새 화면 ' + r.version + ' 이(가) 있어요'); }
+      if (r.state === 'available') { b.textContent = '새로운 버전 받기'; b.disabled = false; return window.__toast('새로운 버전 ' + r.version + ' 이(가) 있어요'); }
       b.textContent = '확인'; b.disabled = false;
       return window.__toast(r.state === 'latest' ? '최신 화면이에요' : r.state === 'needApk' ? '앱을 새로 설치해야 해요' : (r.error || '확인하지 못했어요')); }
     b.textContent = '받는 중…'; const r = await nat('updateApply');
     if (r.state === 'applied') { window.__toast('적용했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 700); }
-    else { b.disabled = false; b.textContent = '새 화면 받기'; window.__toast(r.error || '받지 못했어요'); }
+    else { b.disabled = false; b.textContent = '새로운 버전 받기'; window.__toast(r.error || '받지 못했어요'); }
   };
 }
 /* ---------- 설정 메뉴 / 업데이트 ---------- */
@@ -736,7 +736,7 @@ function openMenu() {
   s.innerHTML = `<div><h3>설정</h3>
     <div class="kv"><span>연결된 PC</span><b>${esc(st.session ? st.pc + ' (' + st.host + ')' : '없음')}</b></div>
     <div class="kv"><span>버전</span><b>${esc(info.apk)}.${info.ui}</b></div>
-    <button class="btn g" id="upd">${updState === 'available' ? '새 화면 받기' : '업데이트 확인'}</button>
+    <button class="btn g" id="upd">${updState === 'available' ? '새로운 버전 받기' : '업데이트 확인'}</button>
     ${st.session ? '<button class="btn g" id="dc">연결 해제</button>' : ''}
     <button class="btn g" id="cl">닫기</button></div>`;
   s.onclick = e => { if (e.target === s) closeSheet(); };
@@ -746,12 +746,12 @@ function openMenu() {
   $('#upd').onclick = async () => {
     const b = $('#upd'); b.disabled = true;
     if (updState !== 'available') { b.textContent = '확인 중…'; const r = await nat('updateCheck'); updState = r.state;
-      if (r.state === 'available') { b.textContent = '새 화면 받기'; b.disabled = false; return window.__toast('새 화면 ' + r.version + ' 이(가) 있어요'); }
+      if (r.state === 'available') { b.textContent = '새로운 버전 받기'; b.disabled = false; return window.__toast('새로운 버전 ' + r.version + ' 이(가) 있어요'); }
       b.textContent = '업데이트 확인'; b.disabled = false;
       return window.__toast(r.state === 'latest' ? '최신 화면이에요' : r.state === 'needApk' ? '앱을 새로 설치해야 해요' : (r.error || '확인하지 못했어요')); }
     b.textContent = '받는 중…'; const r = await nat('updateApply');
     if (r.state === 'applied') { window.__toast('적용했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 700); }
-    else { b.disabled = false; b.textContent = '새 화면 받기'; window.__toast(r.error || '받지 못했어요'); }
+    else { b.disabled = false; b.textContent = '새로운 버전 받기'; window.__toast(r.error || '받지 못했어요'); }
   };
 }
 
@@ -762,5 +762,9 @@ applyConn(); renderTabs();
   showFiles();   // PC 연결이 없어도 홈(내 문서·일정)은 쓸 수 있다
   if (window.Native) setTimeout(() => window.__incoming(), 300);
   if (window.Native && typeof Native.lastCrash === 'function') { const cr = Native.lastCrash(); if (cr) { const s = document.createElement('div'); s.className = 'sheet'; s.innerHTML = `<div><h3>지난번에 앱이 멈췄어요</h3><pre style="white-space:pre-wrap;font-size:11px;max-height:45vh;overflow:auto;color:var(--mu)">${esc(cr.split('\n').slice(0, 14).join('\n'))}</pre><button class="btn g" id="cr-x">닫기</button></div>`; document.body.appendChild(s); s.querySelector('#cr-x').onclick = () => s.remove(); } }
-  if (window.Native) { Native.bootOk(); nat('updateCheck').then(async r => { updState = r.state; if (r.state !== 'available') return; window.__toast('새 화면을 받는 중…'); const a = await nat('updateApply'); if (a.state === 'applied') { window.__toast('업데이트했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 600); } else window.__toast(a.error || '업데이트하지 못했어요 (설정에서 다시 시도)'); }); }
+  if (window.Native && typeof Native.downloadToDownloads !== 'function' && localStorage.getItem('oldApk') !== '1') {
+  // 화면(웹)은 자동으로 새로워지지만 앱 본체는 직접 설치해야 한다: 본체가 오래되면 '다운로드 폴더에 저장' 같은 기능이 빠져 공유 창이 뜨거나 앱이 꺼질 수 있다
+  setTimeout(async () => { await ask('이 폰의 앱 본체가 오래된 버전이에요.\n파일을 폰의 다운로드 폴더(Download/MultiPad)에 바로 저장하는 기능이 없어서 공유 창이 뜨고 앱이 꺼질 수 있어요.\n\nPC 의 새 앱 설치 파일(MultiPad모바일.apk)로 다시 설치해 주세요. 폴더는 새 앱이 저장할 때 자동으로 만들어요.', '확인'); localStorage.setItem('oldApk', '1'); }, 2500);
+}
+if (window.Native) { Native.bootOk(); nat('updateCheck').then(async r => { updState = r.state; if (r.state !== 'available') return; window.__toast('새로운 버전을 받는 중…'); const a = await nat('updateApply'); if (a.state === 'applied') { window.__toast('업데이트했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 600); } else window.__toast(a.error || '업데이트하지 못했어요 (설정에서 다시 시도)'); }); }
 })();
