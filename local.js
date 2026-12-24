@@ -9,6 +9,8 @@ const needLib = name => _libs[name] || (_libs[name] = new Promise((res, rej) => 
 const needZip = () => needLib('jszip.min.js');
 const needXlsx = () => needLib('xlsx.full.min.js');
 const needMammoth = () => needLib('mammoth.browser.min.js');
+const needPptx = () => needLib('pptx.js');
+const openZip = async b => { await needZip(); try { return await JSZip.loadAsync(b); } catch (e) { throw new Error('파일이 손상됐거나 암호가 걸려 있어 열 수 없어요'); } };
 
 /* ---------- 저장소 (IndexedDB) ---------- */
 const LDB = (() => {
@@ -157,19 +159,33 @@ async function docxView(f, rec) {
   $('#ed').onclick = async () => showParas(f, await zipAdapter(f, rec, 'docx'));
 }
 
+/* PPT: 원본 배치 그대로 (그림·도형·표). 그리지 못하는 파일은 글자만 보여 준다. */
 async function pptxView(f, rec) {
-  const ad = await zipAdapter(f, rec, 'pptx'), doc = await ad.load();
+  const edit = async () => showParas(f, await zipAdapter(f, rec, 'pptx'));
+  try { return await pptShow(f, rec.data.slice(0), edit, () => localShare(f.name), linkOn() && st.session ? () => localToPc(f.name) : null); } catch (e) { console.warn('pptx', e); }
+  const doc = await (await zipAdapter(f, rec, 'pptx')).load();
   const body = doc.slides.map((s, i) => `<div class="s"><h4>슬라이드 ${i + 1}</h4>${s.paras.filter(t => t.trim()).map(t => `<p>${esc(t)}</p>`).join('') || '<p style="color:#999">(글자 없음)</p>'}</div>`).join('');
-  docFrame(f, docHtml('<p style="color:#888;font-size:13px">글자만 보여 줘요 (그림·도형은 PC 에서 확인)</p>' + body), true);
-  $('#ed').onclick = () => showParas(f, ad);
+  docFrame(f, docHtml('<p style="color:#888;font-size:13px">그림을 그리지 못해 글자만 보여 줘요</p>' + body), true);
+  $('#ed').onclick = edit;
+}
+async function pptShow(f, buf, edit, share, toPc) {
+  await needPptx();
+  const box = document.createElement('div');
+  view.className = 'flush'; view.innerHTML = ''; view.appendChild(box);
+  view.insertAdjacentHTML('beforeend', `<div class="bar"><span class="pg" id="pgn"></span><button class="btn g" id="zo">축소</button><button class="btn g" id="zi">확대</button><button class="btn" id="ed">수정</button><button class="btn g" id="sh">공유</button>${toPc ? '<button class="btn g" id="tp">PC로</button>' : ''}</div>`);
+  const pgn = $('#pgn'), v = await PPTX.show(box, buf, (i, n) => { pgn.textContent = i + ' / ' + n; });
+  if (!box.isConnected) return v.close();                      // 여는 동안 다른 화면으로 나갔으면 정리만
+  const end = new MutationObserver(() => { if (!box.isConnected) { end.disconnect(); v.close(); } }); end.observe(view, { childList: true });
+  $('#zo').onclick = () => v.zoom(.8); $('#zi').onclick = () => v.zoom(1.25); $('#ed').onclick = edit; $('#sh').onclick = share; if (toPc) $('#tp').onclick = toPc;
 }
 
 /* 워드/PPT: 원본 zip 안의 xml 에서 글자만 바꾼다 → 서식·그림·표는 그대로 */
 async function zipAdapter(f, rec, kind) {
   await needZip();
-  const zip = await JSZip.loadAsync(rec.data.slice(0));
+  const zip = await openZip(rec.data.slice(0));
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', A = 'http://schemas.openxmlformats.org/drawingml/2006/main', XNS = 'http://www.w3.org/XML/1998/namespace';
   const paths = kind === 'docx' ? ['word/document.xml'] : Object.keys(zip.files).filter(p => /^ppt\/slides\/slide\d+\.xml$/.test(p)).sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
+  if (kind === 'pptx') { await needPptx(); const o = await PPTX.order(zip); paths.sort((a, b) => (o.indexOf(a) + 1 || 1e6) - (o.indexOf(b) + 1 || 1e6)); }   // 보이는 순서와 같은 번호로
   if (!paths.length || !zip.file(paths[0])) throw new Error('문서 내용을 읽지 못했어요');
   const NS = kind === 'docx' ? W : A, P = 'p', R = 'r', T = 't', pre = kind === 'docx' ? 'w:' : 'a:';
   const parts = [];

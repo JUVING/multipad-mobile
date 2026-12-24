@@ -461,6 +461,12 @@ async function openFile(f) {
   view.className = 'flush'; view.innerHTML = '<p class="empty">여는 중…</p>';
   try {
     if (e === 'xlsx' || e === 'xlsm') return await showXlsx(f);
+    if (e === 'pptx' && f.size < 80 * 1048576) {                  // 원본 파일을 받아 폰에서 그대로 그린다. 안 되면 아래 PC 화면으로
+      try {
+        const r = await nat('download', base() + '/api/file?name=' + n, hdr(), f.name); if (r.error || r.status !== 200) throw new Error(r.error || '받지 못했어요');
+        return await pptShow(f, await (await fetch('/docs/' + enc(r.path))).arrayBuffer(), () => showParas(f), () => shareFile(f));
+      } catch (x) { console.warn('pptx', x); view.innerHTML = '<p class="empty">여는 중…</p>'; }
+    }
     if (e === 'docx' || e === 'pptx') {
       const r = await api('/api/view?name=' + n);
       if (r.status !== 200) throw new Error('열 수 없어요 (' + r.status + ')');
@@ -762,6 +768,8 @@ function openMenu() {
 }
 
 /* ---------- 시작 ---------- */
+/* 처리하지 못한 오류로 버튼이 조용히 반응하지 않는 일이 없게 이유를 알려 준다 */
+window.addEventListener('unhandledrejection', e => { const m = e.reason && e.reason.message; console.warn('app', e.reason); if (m && m.length < 120) window.__toast(m); });
 try { if (window.Native && Native.takeLocked()) lockNow(); } catch (e) { }
 applyConn(); renderTabs();
 (async function start() {
