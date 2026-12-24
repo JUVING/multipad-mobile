@@ -395,8 +395,14 @@ function selBar(host) {
 }
 
 /* ---------- 간단한 마크다운 미리보기 ---------- */
+// PC 에서 붙인 문서 속성(맨 앞 --- 이름: 값 ---)·줄 메모·표 설정 줄은 미리보기에 글로 나오지 않게 뺀다
+function mdClean(src) {
+  const L = src.replace(/\r/g, '').split('\n');
+  if (L[0].trim() === '---') { const e = L.findIndex((x, i) => i > 0 && x.trim() === '---'); if (e > 0 && L.slice(1, e).some(x => /^[^\s:#][^:]*:(\s|$)/.test(x)) && L.slice(1, e).every(x => /^[^\s:#][^:]*:(\s|$)/.test(x) || /^\s*-\s/.test(x) || /^#/.test(x))) L.splice(0, e + 1); }
+  let code = false; return L.filter(x => { if (/^```/.test(x)) code = !code; return code || !/^\s*<!-- pad:.*-->\s*$/.test(x); }).map(x => x.replace(/[ \t]*<!-- memo.*?-->/g, '')).join('\n');
+}
 function mdHtml(src) {
-  const lines = src.replace(/\r/g, '').split('\n'); let out = '', inCode = false, list = '', tbl = [];
+  const lines = mdClean(src).split('\n'); let out = '', inCode = false, list = '', tbl = [];
   const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/~~([^~]+)~~/g, '<s>$1</s>').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
   const chk = s => { const m = /^(?:[-*+]\s+)?\[([ xX])\](?:\s+|$)/.exec(s); return m ? `<input type="checkbox" class="mdck" disabled${m[1] === ' ' ? '' : ' checked'}> ` + inl(s.slice(m[0].length)) : inl(s); };   // [ ] / [x] = 체크박스 (목록·표 칸)
   const endList = () => { if (list) { out += `</${list}>`; list = ''; } };
