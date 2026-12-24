@@ -8,6 +8,8 @@ const _libs = {};
 const needLib = name => _libs[name] || (_libs[name] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/' + name; s.onload = res; s.onerror = () => { delete _libs[name]; rej(new Error('도구를 불러오지 못했어요')); }; document.head.appendChild(s); }));
 const needZip = () => needLib('jszip.min.js');
 const needXlsx = () => needLib('xlsx.full.min.js');
+/* 조작된 엑셀 파일이 앱 전체의 공용 값(Object.prototype)을 바꾸지 못하게, 읽은 뒤 끼어든 값은 지운다 */
+const readXlsx = (d, o) => { try { return XLSX.read(d, o); } finally { for (const k of Object.keys(Object.prototype)) delete Object.prototype[k]; } };
 const needMammoth = () => needLib('mammoth.browser.min.js');
 const needPptx = () => needLib('pptx.js');
 const openZip = async b => { await needZip(); try { return await JSZip.loadAsync(b); } catch (e) { throw new Error('파일이 손상됐거나 암호가 걸려 있어 열 수 없어요'); } };
@@ -153,7 +155,7 @@ function docFrame(f, html, withEdit) {
 }
 
 async function docxView(f, rec) {
-  await needMammoth();
+  await openZip(rec.data.slice(0)); await needMammoth();
   const r = await mammoth.convertToHtml({ arrayBuffer: rec.data.slice(0) });
   docFrame(f, docHtml(r.value || '<p style="color:#888">(내용이 없어요)</p>'), true);
   $('#ed').onclick = async () => showParas(f, await zipAdapter(f, rec, 'docx'));
@@ -227,7 +229,7 @@ async function zipAdapter(f, rec, kind) {
 /* ---------- 엑셀 ---------- */
 async function xlAdapter(f, rec) {
   const macro = ext(f.name) === 'xlsm';
-  let wb = XLSX.read(rec.data, { type: 'array', cellFormula: true, cellDates: false });
+  let wb = readXlsx(rec.data, { type: 'array', cellFormula: true, cellDates: false });
   const enc = XLSX.utils.encode_cell, dec = XLSX.utils.decode_range;
   const numOf = c => c && (c.t === 'n' || (c.t === 's' && c.v !== '' && !isNaN(Number(c.v)))) ? Number(c.v) : undefined;
   const range = (ws, a, b) => { const s = XLSX.utils.decode_cell(a), e = XLSX.utils.decode_cell(b || a), out = []; for (let r = Math.min(s.r, e.r); r <= Math.max(s.r, e.r); r++) for (let c = Math.min(s.c, e.c); c <= Math.max(s.c, e.c); c++) out.push(numOf(ws[enc({ r, c })])); return out.filter(x => x !== undefined); };
