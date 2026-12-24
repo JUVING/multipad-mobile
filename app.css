@@ -76,6 +76,7 @@ table.xl td:active{background:#cfe3ff}
 .chips button{flex:none;background:var(--panel);border:1px solid var(--bd);color:var(--mu);border-radius:99px;padding:6px 13px;font-size:13px}.chips button.on{background:var(--ac);border-color:var(--ac);color:#fff}
 .ico.t-xlsx,.ico.t-xlsm{color:#4CB782}.ico.t-docx{color:#2689F5}.ico.t-pptx{color:#F0903C}.ico.t-pdf{color:#E5535B}.ico.t-md{color:#9B6BF2}
 .mdview{flex:1;overflow:auto;padding:14px 16px;background:var(--bg)}
+.mdtk{list-style:none;margin-left:-20px}.mdck{width:16px;height:16px;margin:0 4px 0 0;vertical-align:-3px;opacity:1}
 .mdview h1,.mdview h2,.mdview h3{margin:.9em 0 .4em}.mdview h1{font-size:22px}.mdview h2{font-size:19px}.mdview p{margin:.5em 0}
 .mdview code{background:var(--ctl);padding:1px 5px;border-radius:5px}.mdview pre{background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:10px;overflow:auto}
 .mdview blockquote{border-left:3px solid var(--ac);margin:.6em 0;padding:.1em 12px;color:var(--mu)}.mdview hr{border:0;border-top:1px solid var(--bd)}

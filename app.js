@@ -398,8 +398,9 @@ function selBar(host) {
 function mdHtml(src) {
   const lines = src.replace(/\r/g, '').split('\n'); let out = '', inCode = false, list = '', tbl = [];
   const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/~~([^~]+)~~/g, '<s>$1</s>').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+  const chk = s => { const m = /^(?:[-*+]\s+)?\[([ xX])\](?:\s+|$)/.exec(s); return m ? `<input type="checkbox" class="mdck" disabled${m[1] === ' ' ? '' : ' checked'}> ` + inl(s.slice(m[0].length)) : inl(s); };   // [ ] / [x] = 체크박스 (목록·표 칸)
   const endList = () => { if (list) { out += `</${list}>`; list = ''; } };
-  const endTbl = () => { if (tbl.length) { const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => inl(c.trim())); out += '<table class="mdt">' + tbl.filter((_, i) => i !== 1).map((l, i) => '<tr>' + cells(l).map(c => i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>'; tbl = []; } };
+  const endTbl = () => { if (tbl.length) { const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => chk(c.trim())); out += '<table class="mdt">' + tbl.filter((_, i) => i !== 1).map((l, i) => '<tr>' + cells(l).map(c => i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>'; tbl = []; } };
   const SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
   for (let li = 0; li < lines.length; li++) {
     const ln = lines[li];
@@ -408,7 +409,7 @@ function mdHtml(src) {
     if (tbl.length ? ln.includes('|') && ln.trim() : ln.includes('|') && li + 1 < lines.length && SEP.test(lines[li + 1]) && lines[li + 1].includes('-')) { endList(); tbl.push(ln); continue; } else endTbl();
     let m;
     if ((m = /^(#{1,6})\s+(.*)$/.exec(ln))) { endList(); out += `<h${m[1].length}>${inl(m[2])}</h${m[1].length}>`; }
-    else if ((m = /^\s*[-*+]\s+(.*)$/.exec(ln))) { if (list !== 'ul') { endList(); out += '<ul>'; list = 'ul'; } out += `<li>${inl(m[1])}</li>`; }
+    else if ((m = /^\s*[-*+]\s+(.*)$/.exec(ln))) { if (list !== 'ul') { endList(); out += '<ul>'; list = 'ul'; } out += /^\[[ xX]\](\s|$)/.test(m[1]) ? `<li class="mdtk">${chk(m[1])}</li>` : `<li>${inl(m[1])}</li>`; }
     else if ((m = /^\s*\d+[.)]\s+(.*)$/.exec(ln))) { if (list !== 'ol') { endList(); out += '<ol>'; list = 'ol'; } out += `<li>${inl(m[1])}</li>`; }
     else if (/^\s*---+\s*$/.test(ln)) { endList(); out += '<hr>'; }
     else if ((m = /^>\s?(.*)$/.exec(ln))) { endList(); out += `<blockquote>${inl(m[1])}</blockquote>`; }
