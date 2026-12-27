@@ -960,13 +960,29 @@ async function showSettings() {
       if (r.state === 'available') { b.textContent = '새로운 버전 받기'; b.disabled = false; return window.__toast('새로운 버전 ' + r.version + ' 이(가) 있어요'); }
       b.textContent = '확인'; b.disabled = false;
       return window.__toast(r.state === 'latest' ? '최신 화면이에요' : r.state === 'needApk' ? '앱을 새로 설치해야 해요' : (r.error || '확인하지 못했어요')); }
-    b.textContent = '받는 중…'; const r = await nat('updateApply');
-    if (r.state === 'applied') { window.__toast('적용했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 700); }
+    b.textContent = '받는 중…'; const r = await applyUpdate();
+    if (r.state === 'applied') b.textContent = '받았어요';
     else { b.disabled = false; b.textContent = '새로운 버전 받기'; window.__toast(r.error || '받지 못했어요'); }
   };
 }
 /* ---------- 설정 메뉴 / 업데이트 ---------- */
-let updState = null;
+let updState = null, keepLogo = null;
+/* 새 화면 받기. 예전 앱 본체(restartUi 없음)는 화면을 다시 띄우면 이전 화면의 2분 자동 종료가 남아 앱이 꺼지므로
+   다시 띄우지 않고 다음에 켤 때 적용한다. 받으면 지금 화면의 파일이 지워지므로 나중에 쓰는 도구는 미리 읽어 둔다. */
+async function applyUpdate() {
+  const restart = typeof Native.restartUi === 'function';
+  if (!restart) {
+    try { await needZip(); await Promise.all([needXlsx(), needMammoth(), needPptx()]); } catch (e) { console.warn('preload', e); }
+    keepLogo = new Image(); keepLogo.src = 'logo.png';
+  }
+  const r = await nat('updateApply');
+  if (r.state === 'applied') {
+    updState = 'latest';
+    window.__toast(restart ? '업데이트했어요. 다시 시작합니다' : '업데이트를 받았어요. 앱을 껐다 켜면 적용돼요');
+    if (restart) setTimeout(() => Native.restartUi(), 700);
+  }
+  return r;
+}
 function closeSheet() { const s = document.querySelector('.sheet'); if (s) s.remove(); }
 function openMenu() {
   closeSheet();
@@ -987,8 +1003,8 @@ function openMenu() {
       if (r.state === 'available') { b.textContent = '새로운 버전 받기'; b.disabled = false; return window.__toast('새로운 버전 ' + r.version + ' 이(가) 있어요'); }
       b.textContent = '업데이트 확인'; b.disabled = false;
       return window.__toast(r.state === 'latest' ? '최신 화면이에요' : r.state === 'needApk' ? '앱을 새로 설치해야 해요' : (r.error || '확인하지 못했어요')); }
-    b.textContent = '받는 중…'; const r = await nat('updateApply');
-    if (r.state === 'applied') { window.__toast('적용했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 700); }
+    b.textContent = '받는 중…'; const r = await applyUpdate();
+    if (r.state === 'applied') b.textContent = '받았어요';
     else { b.disabled = false; b.textContent = '새로운 버전 받기'; window.__toast(r.error || '받지 못했어요'); }
   };
 }
@@ -1006,5 +1022,5 @@ applyConn(); renderTabs();
   // 화면(웹)은 자동으로 새로워지지만 앱 본체는 직접 설치해야 한다: 본체가 오래되면 '다운로드 폴더에 저장' 같은 기능이 빠져 공유 창이 뜨거나 앱이 꺼질 수 있다
   setTimeout(async () => { await ask('이 폰의 앱 본체가 오래된 버전이에요.\n파일을 폰의 다운로드 폴더(Download/MultiPad)에 바로 저장하는 기능이 없어서 공유 창이 뜨고 앱이 꺼질 수 있어요.\n\nPC 의 새 앱 설치 파일(MultiPad모바일.apk)로 다시 설치해 주세요. 폴더는 새 앱이 저장할 때 자동으로 만들어요.', '확인'); localStorage.setItem('oldApk', '1'); }, 2500);
 }
-if (window.Native) { Native.bootOk(); nat('updateCheck').then(async r => { updState = r.state; if (r.state !== 'available') return; window.__toast('새로운 버전을 받는 중…'); const a = await nat('updateApply'); if (a.state === 'applied') { window.__toast('업데이트했어요. 다시 시작합니다'); setTimeout(() => Native.reload(), 600); } else window.__toast(a.error || '업데이트하지 못했어요 (설정에서 다시 시도)'); }); }
+if (window.Native) { Native.bootOk(); nat('updateCheck').then(async r => { updState = r.state; if (r.state !== 'available') return; window.__toast('새로운 버전을 받는 중…'); const a = await applyUpdate(); if (a.state !== 'applied') window.__toast(a.error || '업데이트하지 못했어요 (설정에서 다시 시도)'); }); }
 })();
