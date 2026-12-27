@@ -299,8 +299,8 @@ function showHome(offline) {
     <div class="hero"><img src="logo.png" alt=""><div><b>${solo || offline ? 'Multi Pad' : esc(pcName() || 'PC')}</b><small>${solo ? '문서 보기 · 작성 · 수정' : offline ? 'PC 연결 안 됨 · 폰 문서는 그대로 쓸 수 있어요' : '연결됨 · 공유 ' + nShare + '개 · 받은 파일 ' + nIn + '개'}</small></div>${offline || solo ? `<button class="btn" id="hero-link">${solo ? 'PC 연결' : '연결'}</button>` : ''}</div>
     <h3 class="sec">새로 작성</h3>
     <div class="quick">
-      <button data-k="txt"><i>≡</i>메모</button><button data-k="md"><i>M↓</i>마크다운</button>
-      <button data-k="xlsx"><i>▦</i>시트</button><button data-k="docx"><i>W</i>문서</button>
+      <button data-k="txt"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></i>메모</button><button data-k="md"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18V6l5 6 5-6v12M19 6v11M16 14l3 3 3-3"/></svg></i>마크다운</button>
+      <button data-k="xlsx"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 10v10"/></svg></i>시트</button><button data-k="docx"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 12l2 6 2-4 2 4 2-6"/></svg></i>문서</button>
     </div>
     ${solo || offline ? '' : PCBLK}
     <h3 class="sec">내 문서 <span id="my-refresh" class="rf" aria-label="새로고침">⟳</span> <span class="act" id="imp">⤓ 폰에서 가져오기</span></h3><div id="mydocs"></div>
@@ -396,31 +396,43 @@ function selBar(host) {
 
 /* ---------- 간단한 마크다운 미리보기 ---------- */
 // PC 에서 붙인 문서 속성(맨 앞 --- 이름: 값 ---)·줄 메모·표 설정 줄은 미리보기에 글로 나오지 않게 뺀다
-function mdClean(src) {
-  const L = src.replace(/\r/g, '').split('\n');
-  if (L[0].trim() === '---') { const e = L.findIndex((x, i) => i > 0 && x.trim() === '---'); if (e > 0 && L.slice(1, e).some(x => /^[^\s:#][^:]*:(\s|$)/.test(x)) && L.slice(1, e).every(x => /^[^\s:#][^:]*:(\s|$)/.test(x) || /^\s*-\s/.test(x) || /^#/.test(x))) L.splice(0, e + 1); }
-  let code = false; return L.filter(x => { if (/^```/.test(x)) code = !code; return code || !/^\s*<!-- pad:.*-->\s*$/.test(x); }).map(x => x.replace(/[ \t]*<!-- memo.*?-->/g, '')).join('\n');
+function mdClean(src, map) {
+  const L = src.replace(/\r/g, '').split('\n'); const skip = mdPropEnd(L);
+  let code = false; const out = [];
+  for (let i = skip; i < L.length; i++) {
+    const x = L[i]; if (/^```/.test(x)) code = !code;
+    if (code || !/^\s*<!-- pad:.*-->\s*$/.test(x)) { out.push(x.replace(/[ \t]*<!-- memo.*?-->/g, '')); if (map) map.push(i); }
+  }
+  return out.join('\n');
 }
-function mdHtml(src) {
-  const lines = mdClean(src).split('\n'); let out = '', inCode = false, list = '', tbl = [];
+/* 맨 앞 문서 속성(--- 이름: 값 ---)이 차지하는 줄 수 */
+function mdPropEnd(L) {
+  if ((L[0] || '').trim() !== '---') return 0;
+  const e = L.findIndex((x, i) => i > 0 && x.trim() === '---'); if (e <= 0) return 0;
+  const body = L.slice(1, e);
+  return body.some(x => /^[^\s:#][^:]*:(\s|$)/.test(x)) && body.every(x => /^[^\s:#][^:]*:(\s|$)/.test(x) || /^\s*-\s/.test(x) || /^#/.test(x)) ? e + 1 : 0;
+}
+function mdHtml(src, marks) {
+  const map = []; const lines = mdClean(src, map).split('\n'); let out = '', inCode = false, list = '', tbl = [], tblAt = 0;
+  const at = i => marks ? ` data-a="${map[i]}"` : '';   // 원문 몇째 줄인지 (블록 손잡이용)
   const inl = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>').replace(/~~([^~]+)~~/g, '<s>$1</s>').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
   const chk = s => { const m = /^(?:[-*+]\s+)?\[([ xX])\](?:\s+|$)/.exec(s); return m ? `<input type="checkbox" class="mdck" disabled${m[1] === ' ' ? '' : ' checked'}> ` + inl(s.slice(m[0].length)) : inl(s); };   // [ ] / [x] = 체크박스 (목록·표 칸)
   const endList = () => { if (list) { out += `</${list}>`; list = ''; } };
-  const endTbl = () => { if (tbl.length) { const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => chk(c.trim())); out += '<table class="mdt">' + tbl.filter((_, i) => i !== 1).map((l, i) => '<tr>' + cells(l).map(c => i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>'; tbl = []; } };
+  const endTbl = () => { if (tbl.length) { const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => chk(c.trim())); out += '<table class="mdt"' + at(tblAt) + '>' + tbl.filter((_, i) => i !== 1).map((l, i) => '<tr>' + cells(l).map(c => i === 0 ? `<th>${c}</th>` : `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>'; tbl = []; } };
   const SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
   for (let li = 0; li < lines.length; li++) {
     const ln = lines[li];
-    if (/^```/.test(ln)) { endList(); endTbl(); out += inCode ? '</pre>' : '<pre>'; inCode = !inCode; continue; }
+    if (/^```/.test(ln)) { endList(); endTbl(); out += inCode ? '</pre>' : '<pre' + at(li) + '>'; inCode = !inCode; continue; }
     if (inCode) { out += esc(ln) + '\n'; continue; }
-    if (tbl.length ? ln.includes('|') && ln.trim() : ln.includes('|') && li + 1 < lines.length && SEP.test(lines[li + 1]) && lines[li + 1].includes('-')) { endList(); tbl.push(ln); continue; } else endTbl();
+    if (tbl.length ? ln.includes('|') && ln.trim() : ln.includes('|') && li + 1 < lines.length && SEP.test(lines[li + 1]) && lines[li + 1].includes('-')) { endList(); if (!tbl.length) tblAt = li; tbl.push(ln); continue; } else endTbl();
     let m;
-    if ((m = /^(#{1,6})\s+(.*)$/.exec(ln))) { endList(); out += `<h${m[1].length}>${inl(m[2])}</h${m[1].length}>`; }
-    else if ((m = /^\s*[-*+]\s+(.*)$/.exec(ln))) { if (list !== 'ul') { endList(); out += '<ul>'; list = 'ul'; } out += /^\[[ xX]\](\s|$)/.test(m[1]) ? `<li class="mdtk">${chk(m[1])}</li>` : `<li>${inl(m[1])}</li>`; }
-    else if ((m = /^\s*\d+[.)]\s+(.*)$/.exec(ln))) { if (list !== 'ol') { endList(); out += '<ol>'; list = 'ol'; } out += `<li>${inl(m[1])}</li>`; }
-    else if (/^\s*---+\s*$/.test(ln)) { endList(); out += '<hr>'; }
-    else if ((m = /^>\s?(.*)$/.exec(ln))) { endList(); out += `<blockquote>${inl(m[1])}</blockquote>`; }
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(ln))) { endList(); out += `<h${m[1].length}${at(li)}>${inl(m[2])}</h${m[1].length}>`; }
+    else if ((m = /^\s*[-*+]\s+(.*)$/.exec(ln))) { if (list !== 'ul') { endList(); out += '<ul>'; list = 'ul'; } out += /^\[[ xX]\](\s|$)/.test(m[1]) ? `<li class="mdtk"${at(li)}>${chk(m[1])}</li>` : `<li${at(li)}>${inl(m[1])}</li>`; }
+    else if ((m = /^\s*(\d+)[.)]\s+(.*)$/.exec(ln))) { if (list !== 'ol') { endList(); out += +m[1] === 1 ? '<ol>' : `<ol start="${+m[1]}"${m[1].length > 2 ? ` style="padding-left:${m[1].length + 1}em"` : ''}>`; list = 'ol'; } out += `<li${+m[1] >= 1000 ? ` value="${+m[1]}"` : ''}${at(li)}>${inl(m[2])}</li>`; }   // 연도처럼 큰 수는 쓴 그대로
+    else if (/^\s*---+\s*$/.test(ln)) { endList(); out += `<hr${at(li)}>`; }
+    else if ((m = /^>\s?(.*)$/.exec(ln))) { endList(); out += `<blockquote${at(li)}>${inl(m[1])}</blockquote>`; }
     else if (!ln.trim()) { endList(); }
-    else { endList(); out += `<p>${inl(ln)}</p>`; }
+    else { endList(); out += `<p${at(li)}>${inl(ln)}</p>`; }
   }
   endList(); endTbl(); return out;
 }
@@ -628,6 +640,208 @@ function newFileSheet() {
 }
 $('#fab').onclick = newFileSheet;
 
+/* ---------- 마크다운 블록 추가·옮기기 (PC 의 블록 손잡이와 같은 기준) ---------- */
+const RX_LIST = /^(\s*)([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/;
+const RX_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const SOLID = ['table', 'quote', 'columns', 'toggle'];   // 앞뒤 글과 붙으면 모양이 깨지는 덩어리
+const isBlank = x => !x.trim();
+const indentOf = x => { let n = 0; for (const c of x) { if (c === ' ') n++; else if (c === '\t') n += 4; else break; } return n; };
+
+/* 문서를 블록 { a, b, kind } 로 나눈다 (a..b 줄, 양 끝 포함) */
+function mdBlocks(ls) {
+  const res = [];
+  for (let i = 0; i < ls.length;) {
+    const a = i, x = ls[i], add = (b, kind) => { res.push({ a, b, kind }); i = b + 1; };
+    if (isBlank(x)) { add(i, 'blank'); continue; }
+    const f = /^\s*(```|~~~)/.exec(x);
+    if (f) { let j = i + 1; while (j < ls.length && !ls[j].trimStart().startsWith(f[1])) j++; add(Math.min(j, ls.length - 1), 'code'); continue; }
+    if (x.startsWith(':::columns')) { let j = i + 1; while (j < ls.length && ls[j].trim() !== ':::') j++; if (j < ls.length) { add(j, 'columns'); continue; } }
+    if (x.trimStart().startsWith('<details')) {
+      let d = 0, j = i; for (; j < ls.length; j++) { d += ls[j].split('<details').length - ls[j].split('</details>').length; if (d <= 0) break; }
+      if (j < ls.length) { add(j, 'toggle'); continue; }
+    }
+    const t = x.trimStart().startsWith('<!-- pad:table') ? i + 1 : i;   // 표 앞의 설정 줄은 표와 함께 움직인다
+    if (t < ls.length && ls[t].trimStart().startsWith('|')) { let j = t + 1; while (j < ls.length && ls[j].trimStart().startsWith('|')) j++; add(j - 1, 'table'); continue; }
+    if (t < ls.length - 1 && ls[t].includes('|') && ls[t + 1].includes('-') && RX_SEP.test(ls[t + 1])) { let j = t + 2; while (j < ls.length && ls[j].includes('|') && ls[j].trim()) j++; add(j - 1, 'table'); continue; }
+    if (x.startsWith('>')) { let j = i + 1; while (j < ls.length && ls[j].startsWith('>')) j++; add(j - 1, 'quote'); continue; }
+    add(i, RX_LIST.test(x) ? 'list' : 'text');
+  }
+  return res;
+}
+/* 줄 line 이 든 블록 (목록 항목은 더 깊이 들여 쓴 하위 줄까지) */
+function mdBlockAt(ls, line) {
+  const b = mdBlocks(ls).find(q => line >= q.a && line <= q.b); if (!b || b.kind !== 'list') return b;
+  const ind = indentOf(ls[b.a]); let end = b.a;
+  for (let i = b.a + 1; i < ls.length; i++) { if (isBlank(ls[i])) continue; if (indentOf(ls[i]) <= ind) break; end = i; }
+  return { a: b.a, b: end, kind: b.kind };
+}
+/* 블록을 d 번째 줄 앞으로. 돌려주는 값: { lines, at } (제자리면 null) */
+function mdMove(ls, blk, d) {
+  const { a, b, kind } = blk;
+  if (d < mdPropEnd(ls) || d > ls.length || (d >= a && d <= b + 1)) return null;
+  let part = ls.slice(a, b + 1);
+  if (kind === 'list') {   // 목록 사이에 놓으면 그 자리 들여쓰기를 따른다
+    const near = d < ls.length && RX_LIST.test(ls[d]) ? d : d > 0 && RX_LIST.test(ls[d - 1]) ? d - 1 : -1;
+    const diff = (near >= 0 ? indentOf(ls[near]) : 0) - indentOf(part[0]);
+    if (diff > 0) part = part.map(x => isBlank(x) ? x : ' '.repeat(diff) + x);
+    else if (diff < 0) part = part.map(x => x.replace(new RegExp('^ {0,' + -diff + '}'), ''));
+  }
+  const near = i => i >= 0 && i < ls.length && !(i >= a && i <= b) && !isBlank(ls[i]), solid = SOLID.includes(kind);
+  if (solid && near(d)) part.push('');
+  const lead = solid && near(d - 1) ? 1 : 0; if (lead) part.unshift('');
+  return d < a ? { lines: [...ls.slice(0, d), ...part, ...ls.slice(d, a), ...ls.slice(b + 1)], at: d + lead }
+    : { lines: [...ls.slice(0, a), ...ls.slice(b + 1, d), ...part, ...ls.slice(d)], at: a + (d - b - 1) + lead };
+}
+/* 한 블록 위/아래로 (빈 줄은 건너뛴다) */
+function mdStep(ls, blk, up) {
+  if (up) {
+    let p = blk.a - 1; while (p >= 0 && isBlank(ls[p])) p--; if (p < mdPropEnd(ls)) return null;
+    let a = mdBlockAt(ls, p).a;
+    if (blk.kind === 'list') while (a > 0 && RX_LIST.test(ls[a]) && indentOf(ls[a]) > indentOf(ls[blk.a])) a--;
+    return mdMove(ls, blk, a);
+  }
+  let n = blk.b + 1; while (n < ls.length && isBlank(ls[n])) n++;
+  return n >= ls.length ? null : mdMove(ls, blk, mdBlockAt(ls, n).b + 1);
+}
+/* 번호 목록 묶음: 빈 줄·다른 글·글머리 목록에서 끊긴다 */
+function mdNumRuns(ls) {
+  const all = [], open = new Map(); let code = false;
+  const close = min => { for (const k of [...open.keys()]) if (k >= min) open.delete(k); };
+  ls.forEach((x, i) => {
+    if (/^\s*(```|~~~)/.test(x)) { code = !code; close(0); return; }
+    if (code || isBlank(x)) { close(0); return; }
+    const num = /^\s*(\d+)[.)]\s/.exec(x), ind = indentOf(x);
+    if (num) { close(ind + 1); let r = open.get(ind); if (!r) { open.set(ind, r = { rows: [] }); all.push(r); } r.rows.push({ i, n: +num[1] }); }
+    else close(RX_LIST.test(x) || ind === 0 ? ind : ind + 1);
+  });
+  all.forEach(r => r.key = r.rows.map(q => ls[q.i]).join('\n'));
+  return all;
+}
+/* 번호 다시 매기기: 이번 편집이 바꾼 묶음만, 그것도 원래 번호가 1씩 늘던 목록만 (날짜 '2026. 12. 27' 같은 줄은 건드리지 않는다) */
+function mdRenumber(before, after) {
+  const old = mdNumRuns(before), keys = new Set(old.map(r => r.key)), out = after.slice();
+  const body = x => x.replace(/^\s*\d+[.)]\s+/, ''), seq = r => r.rows.every((q, k) => !k || q.n === r.rows[k - 1].n + 1);
+  for (const r of mdNumRuns(after)) {
+    if (keys.has(r.key) || r.rows.some(q => q.n >= 1000)) continue;
+    const mine = new Set(r.rows.map(q => body(after[q.i])));
+    const src = old.map(o => ({ o, hit: o.rows.filter(q => mine.has(body(before[q.i]))).length })).filter(q => q.hit).sort((x, y) => y.hit - x.hit);
+    if (!src.length || !src.every(q => seq(q.o) && q.o.rows[0].n < 1000)) continue;
+    let n = src[0].o.rows[0].n; r.rows.forEach(q => { out[q.i] = out[q.i].replace(/^(\s*)\d+/, (_, sp) => sp + n++); });
+  }
+  return out;
+}
+
+const BH_POS = [['left', '왼쪽'], ['right', '오른쪽'], ['end', '줄 끝']];
+const bhPos = () => { const v = localStorage.getItem('bhpos'); return v === 'left' || v === 'right' ? v : 'end'; };
+const BH_PLUS = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 3v12M3 9h12"/></svg>';
+const BH_GRIP = '<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><circle cx="6" cy="4" r="1.6"/><circle cx="12" cy="4" r="1.6"/><circle cx="6" cy="9" r="1.6"/><circle cx="12" cy="9" r="1.6"/><circle cx="6" cy="14" r="1.6"/><circle cx="12" cy="14" r="1.6"/></svg>';
+
+/* 미리보기에서 줄을 누르면 [+] 와 이동 손잡이가 나온다. ta 의 원문 줄만 옮기고, 바뀌면 changed() 를 부른다. */
+function mdHandles(ta, changed) {
+  let box = null, sel = -1;
+  const lines = () => ta.value.split('\n');
+  const parts = blk => [...box.querySelectorAll('[data-a]')].filter(e => +e.dataset.a >= blk.a && +e.dataset.a <= blk.b);
+
+  function render() {
+    const top = box.scrollTop; box.className = 'mdview bh-' + bhPos(); box.innerHTML = mdHtml(ta.value, true); box.scrollTop = top;
+    if (sel >= 0) select(sel);
+  }
+  function unselect() { sel = -1; box.querySelectorAll('.bh').forEach(e => e.remove()); box.querySelectorAll('.bsel').forEach(e => e.classList.remove('bsel')); }
+  function select(line) {
+    unselect();
+    const ls = lines(), blk = mdBlockAt(ls, line); if (!blk) return;
+    const els = parts(blk); if (!els.length) return;
+    sel = blk.a; els.forEach(e => e.classList.add('bsel'));
+    const pos = bhPos(), el = els[0], bar = document.createElement('span'); bar.className = 'bh ' + pos;
+    bar.innerHTML = `<button class="bh-add" aria-label="아래에 줄 추가">${BH_PLUS}</button><button class="bh-grip" aria-label="옮기기·메뉴">${BH_GRIP}</button>`;
+    if (pos !== 'end') { bar.style.top = Math.max(0, el.offsetTop - 2) + 'px'; box.appendChild(bar); }
+    else if (el.tagName === 'PRE' || el.tagName === 'TABLE' || el.tagName === 'HR') { bar.classList.add('below'); el.after(bar); }
+    else el.appendChild(bar);
+    bar.querySelector('.bh-add').onclick = () => addSheet(blk);
+    drag(bar.querySelector('.bh-grip'), blk);
+    bar.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  /* 편집 결과를 원문에 넣고 다시 그린다 */
+  function apply(res) {
+    if (!res) return window.__toast('더 옮길 곳이 없어요');
+    ta.value = mdRenumber(lines(), res.lines).join('\n'); sel = res.at; changed(); render();
+  }
+  function textSheet(title, value, extra, done) {
+    closeSheet();
+    const s = document.createElement('div'); s.className = 'sheet';
+    s.innerHTML = `<div><h3>${esc(title)}</h3>${extra}<textarea id="si" spellcheck="false" style="min-height:96px;white-space:pre-wrap"></textarea><div class="row"><button class="btn g" id="c">취소</button><button class="btn" id="o">확인</button></div></div>`;
+    document.body.appendChild(s); const t = s.querySelector('#si'); t.value = value; t.focus();
+    s.onclick = e => { if (e.target === s) s.remove(); };
+    s.querySelector('#c').onclick = () => s.remove();
+    s.querySelector('#o').onclick = () => { const v = t.value; s.remove(); done(v); };
+    return s;
+  }
+  function addSheet(blk) {
+    const kinds = [['', '본문'], ['- [ ] ', '할 일'], ['- ', '글머리'], ['1. ', '번호'], ['## ', '제목']];
+    const cur = lines()[blk.a] || '', m = RX_LIST.exec(cur);
+    let pre = !m ? '' : m[3] ? '- [ ] ' : /\d/.test(m[2]) ? '1. ' : '- ';   // 목록 아래에는 같은 종류를 먼저 고른다
+    const s = textSheet('아래에 줄 추가', '', `<div class="chips2">${kinds.map(([k, l]) => `<button data-k="${k}" class="${k === pre ? 'on' : ''}">${l}</button>`).join('')}</div>`, v => {
+      const ls = lines(), ind = m && /^(- |- \[ \] |1\. )$/.test(pre) ? m[1] : '';
+      let num = pre === '1. ' && m && /\d/.test(m[2]) ? parseInt(m[2], 10) : 0;   // 번호 목록 아래에는 다음 번호
+      const add = v.split('\n').map(x => isBlank(x) && pre ? '' : ind + (num ? ++num + '. ' : pre) + x);
+      if (!pre && (blk.kind === 'list' || blk.kind === 'quote' || blk.kind === 'table')) add.unshift('');   // 목록·인용·표에 이어 붙지 않게
+      const next = ls[blk.b + 1]; if (!pre && next !== undefined && !isBlank(next) && RX_LIST.test(next)) add.push('');
+      const lead = add[0] === '' && add.length > 1 ? 1 : 0;
+      ls.splice(blk.b + 1, 0, ...add); apply({ lines: ls, at: blk.b + 1 + lead });
+    });
+    s.querySelectorAll('.chips2 button').forEach(b => b.onclick = () => { pre = b.dataset.k; s.querySelectorAll('.chips2 button').forEach(q => q.classList.toggle('on', q === b)); });
+  }
+  function menuSheet(blk) {
+    closeSheet();
+    const ls = lines(), s = document.createElement('div'); s.className = 'sheet';
+    const head = (ls.slice(blk.a, blk.b + 1).find(x => !isBlank(x) && !x.trimStart().startsWith('<!--')) || '').trim();
+    s.innerHTML = `<div><h3>${esc(head.length > 40 ? head.slice(0, 40) + '…' : head)}</h3>
+      <div class="row"><button class="btn g" data-c="up">위로 옮기기</button><button class="btn g" data-c="down">아래로 옮기기</button></div>
+      <div class="row"><button class="btn g" data-c="edit">수정</button><button class="btn g" data-c="dup">복제</button></div>
+      <div class="row"><button class="btn d" data-c="del">삭제</button><button class="btn g" data-c="close">닫기</button></div></div>`;
+    document.body.appendChild(s); s.onclick = e => { if (e.target === s) s.remove(); };
+    s.querySelectorAll('[data-c]').forEach(b => b.onclick = async () => {
+      s.remove(); const c = b.dataset.c, now = lines(), part = now.slice(blk.a, blk.b + 1);
+      if (c === 'up' || c === 'down') return apply(mdStep(now, blk, c === 'up'));
+      if (c === 'edit') return textSheet('수정', part.join('\n'), '', v => { const l = lines(); l.splice(blk.a, part.length, ...v.split('\n')); apply({ lines: l, at: blk.a }); });
+      if (c === 'dup') { const gap = SOLID.includes(blk.kind) ? [''] : []; now.splice(blk.b + 1, 0, ...gap, ...part); return apply({ lines: now, at: blk.b + 1 + gap.length }); }
+      if (c === 'del') { if (!await ask('이 블록을 삭제할까요?', '삭제', true)) return; const before = now.slice(); now.splice(blk.a, part.length); sel = -1; ta.value = mdRenumber(before, now).join('\n'); changed(); render(); }
+    });
+  }
+  /* 손잡이를 끌면 옮기고, 누르기만 하면 메뉴 */
+  function drag(grip, blk) {
+    let y0 = 0, moving = false, down = false, dragged = false, target = -1, bar = null;
+    const end = () => { down = moving = false; if (bar) { bar.remove(); bar = null; } };
+    grip.onpointerdown = e => { down = true; dragged = false; moving = false; target = -1; y0 = e.clientY; try { grip.setPointerCapture(e.pointerId); } catch (x) { } e.preventDefault(); };
+    grip.onpointermove = e => {
+      if (!down) return; if (!moving && Math.abs(e.clientY - y0) < 8) return; moving = true;
+      const r = box.getBoundingClientRect(); if (e.clientY < r.top + 36) box.scrollTop -= 14; else if (e.clientY > r.bottom - 36) box.scrollTop += 14;
+      const over = document.elementFromPoint(r.left + r.width / 2, e.clientY), el = over && over.closest('[data-a]'); if (!el || !box.contains(el)) return;
+      const t = mdBlockAt(lines(), +el.dataset.a), els = t && parts(t); if (!els || !els.length) return;
+      const top = els[0].getBoundingClientRect().top, bottom = els[els.length - 1].getBoundingClientRect().bottom, after = e.clientY > (top + bottom) / 2;
+      target = after ? t.b + 1 : t.a;
+      if (!bar) { bar = document.createElement('div'); bar.className = 'bh-drop'; box.appendChild(bar); }
+      const z = box.offsetHeight ? r.height / box.offsetHeight : 1;   // 글자 크기 설정(화면 확대)만큼 나눈다
+      bar.style.top = ((after ? bottom : top) - r.top) / z + box.scrollTop - 1 + 'px';
+    };
+    grip.onpointerup = () => { if (!down) return; dragged = moving; const to = target; end(); if (dragged && to >= 0) { const res = mdMove(lines(), blk, to); if (res) apply(res); } };
+    grip.onclick = () => { if (!dragged) menuSheet(blk); };   // 누르기만 하면 메뉴 (pointerup 에서 열면 뒤따르는 click 이 창을 바로 닫는다)
+    grip.onpointercancel = end;
+  }
+
+  function attach(d) {
+    box = d; sel = -1; render();
+    box.onclick = e => {
+      if (e.target.closest('.bh')) return;
+      const el = e.target.closest('[data-a]'); if (!el) return unselect();
+      const blk = mdBlockAt(lines(), +el.dataset.a); if (!blk) return;
+      if (blk.a === sel) unselect(); else select(blk.a);
+    };
+    if (!localStorage.getItem('bhtip') && box.querySelector('[data-a]')) { localStorage.setItem('bhtip', '1'); window.__toast('줄을 누르면 + 와 이동 손잡이가 나와요'); }
+  }
+  return { attach, render: () => { sel = -1; render(); } };
+}
+
 /* ---------- 간단한 수정 (글 파일) ---------- */
 function editText(f, text, local) {
   view.className = 'flush';
@@ -640,8 +854,12 @@ function editText(f, text, local) {
   const ta = $('#ta'); ta.value = text; let orig = text, dirty = false;
   const upd = () => { dirty = ta.value !== orig; $('#sv').disabled = !dirty; };
   ta.oninput = upd;
-  $('#rv').onclick = () => { ta.value = orig; upd(); };
-  if ($('#pv')) $('#pv').onclick = () => { const box = $('#mdv'); if (box) { box.remove(); ta.parentElement.style.display = 'flex'; $('#pv').textContent = '미리보기'; return; } const d = document.createElement('div'); d.id = 'mdv'; d.className = 'mdview'; d.innerHTML = mdHtml(ta.value); ta.parentElement.style.display = 'none'; ta.parentElement.after(d); $('#pv').textContent = '편집'; };
+  $('#rv').onclick = () => { ta.value = orig; upd(); if ($('#mdv')) bh.render(); };
+  const bh = mdHandles(ta, () => upd());
+  if ($('#pv')) $('#pv').onclick = () => {
+    const box = $('#mdv'); if (box) { box.remove(); ta.parentElement.style.display = 'flex'; $('#pv').textContent = '미리보기'; return; }
+    const d = document.createElement('div'); d.id = 'mdv'; d.className = 'mdview'; ta.parentElement.style.display = 'none'; ta.parentElement.after(d); bh.attach(d); $('#pv').textContent = '편집';
+  };
   if ($('#pv') && ta.value.trim()) $('#pv').click();   // 마크다운은 열면 바로 보기 모양(렌더링)으로
   $('#cp').onclick = () => { ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { } ta.setSelectionRange(0, 0); window.__toast(ok ? '복사했어요' : '복사하지 못했어요'); };
   $('#sv').onclick = async () => {
@@ -714,7 +932,8 @@ async function showSettings() {
       <div class="srow"><span>받을 수 있는 최대 크기<small>PC 파일을 내 문서로 받을 때 · 크면 폰이 느려질 수 있어요</small></span><select id="smax">${[40, 100, 200].map(m => `<option value="${m}" ${maxMb() === m ? 'selected' : ''}>${m}MB</option>`).join('')}</select></div>
       <div class="srow"><span>모두 삭제<small>되돌릴 수 없어요</small></span><button class="btn d" id="swipe">삭제</button></div></div>
     <div class="sg"><h4>화면</h4>
-      <div class="srow"><span>글자 크기</span><div class="seg inl" id="sfs"><button data-v="s" class="${fs === 's' ? 'on' : ''}">작게</button><button data-v="m" class="${fs === 'm' ? 'on' : ''}">보통</button><button data-v="l" class="${fs === 'l' ? 'on' : ''}">크게</button></div></div></div>
+      <div class="srow"><span>글자 크기</span><div class="seg inl" id="sfs"><button data-v="s" class="${fs === 's' ? 'on' : ''}">작게</button><button data-v="m" class="${fs === 'm' ? 'on' : ''}">보통</button><button data-v="l" class="${fs === 'l' ? 'on' : ''}">크게</button></div></div>
+      <div class="srow"><span>블록 손잡이 위치<small>마크다운 미리보기에서 줄을 누르면 + 와 이동 손잡이가 나와요</small></span><div class="seg inl" id="sbh">${BH_POS.map(([v, l]) => `<button data-v="${v}" class="${bhPos() === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
     <div class="sg"><h4>보안 · 개인정보</h4>
       <div class="srow"><span>문서·일정은 폰 안에만 있고 서버로 올리지 않아요<small>PC 연결은 암호화(TLS)+PC 인증서 확인 · 화면 나간 지 2분 지나면 연결을 끊고 앱을 꺼요 · 업데이트는 서명 확인 후 적용 · 앱 데이터는 백업 안 됨</small></span></div></div>
     <div class="sg"><h4>앱 정보</h4>
@@ -734,6 +953,7 @@ async function showSettings() {
   $('#smax').onchange = e => { localStorage.setItem('maxmb', e.target.value); window.__toast('최대 ' + e.target.value + 'MB 로 바꿨어요'); };
   $('#swipe').onclick = async () => { if (!u.n) return window.__toast('삭제할 문서가 없어요'); if (await ask('내 문서 ' + u.n + '개를 모두 삭제할까요? 되돌릴 수 없어요.', '모두 삭제', true)) { await LDB.clear(); window.__toast('삭제했어요'); showSettings(); } };
   $('#sfs').querySelectorAll('button').forEach(b => b.onclick = () => { localStorage.setItem('fs', b.dataset.v); applyFs(); showSettings(); });
+  $('#sbh').querySelectorAll('button').forEach(b => b.onclick = () => { localStorage.setItem('bhpos', b.dataset.v); showSettings(); });
   $('#supd').onclick = async () => {
     const b = $('#supd'); b.disabled = true;
     if (updState !== 'available') { b.textContent = '확인 중…'; const r = await nat('updateCheck'); updState = r.state;
